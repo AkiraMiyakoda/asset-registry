@@ -15,7 +15,11 @@ afterEach(() => {
 
 function mockFetch(implementation: (request: Request) => Promise<Response>) {
   const mock = vi.fn(implementation);
-  vi.stubGlobal('fetch', mock);
+  vi.stubGlobal('fetch', (request: Request) =>
+    new URL(request.url).pathname === '/healthz'
+      ? mock(request)
+      : Promise.resolve(Response.json({}, { status: 401 })),
+  );
   return mock;
 }
 

@@ -1,0 +1,38 @@
+# M1-05 実装と検証
+
+- 基準 `c8ba27c`、[Issue #5](https://github.com/AkiraMiyakoda/asset-registry/issues/5)。
+- 対象 FR-001、FR-002、FR-015、NFR-001〜003・007〜009・011。2026-12-24に計画と追加条件を管理者が承認した。
+- [ADR-0012](adr/0012-internal-uuid.md)・[ADR-0013](adr/0013-auth-operation.md)。新規の認証APIとCookie、DB権限、運用CLIおよびブラウザの認証フローを対象とする。業務APIとリソース単位の認可は後続。
+
+## 試験方法
+
+| 項目 | コマンド・境界 |
+| --- | --- |
+| API静的検査 | `uv run --locked ruff check .`、`ruff format --check .`、`mypy app migrations scripts tests` |
+| API行カバレッジ | `./scripts/test-db.sh coverage`。隔離PostgreSQLで単体・統合を同一計測に含める。API行80%ゲートを維持 |
+| PostgreSQL・障害 | `./scripts/test-db.sh integration`、`./scripts/test-db.sh fault`。新規移行、巻戻しと再適用、DB停止・回復、認証競合、権限、子プロセス回収 |
+| Web | `npm --prefix apps/web run check`、`npm --prefix apps/web run test:coverage`。Web行70%ゲートを維持 |
+| Chromium | `./scripts/test-db.sh e2e --repeat-each=2`。実DBと実Web、別コンテキストのパスワード変更と失効、準備確認の回帰 |
+| 契約・監査 | `./scripts/check-contract.sh`、`./scripts/check-dependencies.sh`、`./scripts/check-secrets.sh` |
+
+## ハッシュ測定
+
+初期設定（64 MiB、反復3、並列度1）を維持した。測定は Linux x86_64、Intel Core Ultra 7 270K Plus、CPU affinity 24、CPython 3.14.11、pwdlib 0.4.2とargon2-cffi 25.1.0。10回の予熱後、照合成功と誤りを混ぜて並行度ごとに計30回測った。時間は待ち時間を含む。RSSは計測用Pythonプロセスの累積ピーク。
+
+| 並行度 | p50 | p95 | 枠不足 | ピークRSS |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 91.2 ms | 96.0 ms | 0/30 | 84.5 MiB |
+| 2 | 102.1 ms | 108.1 ms | 0/30 | 148.1 MiB |
+| 4 | 103.8 ms | 465.6 ms | 2/30 | 148.3 MiB |
+| 8 | 102.0 ms | 263.5 ms | 6/30 | 148.3 MiB |
+| 20 | 367.4 ms | 640.1 ms | 20/30 | 148.3 MiB |
+
+単一プロセスの予備測定は `cd apps/api && uv run --locked python -m scripts.measure_argon2` で再現可能。全ワーカーのメモリ枠、実HTTP環境での長時間・複数ワーカー、未知・無効アカウントを含む時間分布、旧ハッシュの再ハッシュ性能、正式な負荷測定の100回×3セットは未検証。新規認証ストアに移行済みの旧ハッシュはないため、旧パラメーターの自動更新は定義していない。
+
+## 運用とレビュー
+
+アプリロールにユーザー作成と監査参照・編集・削除は付与しない。初期作成・物理整理は、管理者が単発の移行用コンテナで実行する。外部公開前に運用ロールの分離要否、信頼プロキシと送信元情報、ワーカー数・メモリ条件、HTTPS環境でのCookie送受信を独立に確認する。予定した非機能要件は [テスト戦略](test-strategy.md) と [DB運用手順](database-development.md) に従う。
+
+本記録は自己検証。独立レビューと最終承認後に完了を判断する。
+
+ローカルの実測ではAPI単体・統合37件（行89.03%）、Web単体16件（行86.00%）、Chromium反復6件、関連の実障害3件が成功した。固定依存の監査は既知の検出0件、Python68件のうちスキップ0件。追加の回帰とActionsの結果は対象コミットのPRで記録する。

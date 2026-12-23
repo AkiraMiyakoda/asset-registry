@@ -9,6 +9,8 @@ export default defineConfig({
     ...devices['Desktop Chrome'],
     browserName: 'chromium',
     baseURL: process.env.TEST_WEB_URL,
-    trace: 'retain-on-failure',
+    trace: 'off',
+    video: 'off',
+    screenshot: 'off',
   },
 });

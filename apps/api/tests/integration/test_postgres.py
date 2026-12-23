@@ -2,10 +2,10 @@ import os
 from pathlib import Path
 
 import pytest
-from conftest import eventually
 from sqlalchemy import text
 
 from app.persistence.database import DatabaseSettings, MigrationTimeouts, create_database_engine
+from tests.conftest import eventually
 
 
 def engine(role):
@@ -55,7 +55,7 @@ def test_roles_and_timeouts(compose, role, expected, create):
 def test_migration_reapply_and_rollback(compose, api):
     db = engine("migration")
     try:
-        assert "0001 (head)" in compose(
+        assert "0002_auth (head)" in compose(
             "run", "--rm", "--no-deps", "migrate", "alembic", "current", "--check-heads"
         )
         with db.connect() as conn:

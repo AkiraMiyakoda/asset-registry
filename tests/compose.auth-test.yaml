@@ -1,0 +1,16 @@
+services:
+  api:
+    environment:
+      AUTH_MODE: local
+      AUTH_ORIGIN: ${TEST_AUTH_ORIGIN:-http://127.0.0.1:5173}
+      AUTH_LIMIT_KEY_FILE: /run/secrets/auth_limit
+      AUTH_CSRF_KEY_FILE: /run/secrets/auth_csrf
+      AUTH_AUDIT_KEY_FILE: /run/secrets/auth_audit
+    secrets: [auth_limit, auth_csrf, auth_audit]
+secrets:
+  auth_limit:
+    file: ${TEST_AUTH_KEY_DIR:?}/limit
+  auth_csrf:
+    file: ${TEST_AUTH_KEY_DIR:?}/csrf
+  auth_audit:
+    file: ${TEST_AUTH_KEY_DIR:?}/audit

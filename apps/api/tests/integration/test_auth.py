@@ -1,0 +1,401 @@
+import os
+from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
+from pathlib import Path
+from threading import Barrier
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
+
+from app.auth.security import HASH, AuthSettings
+from app.auth.service import AuthService, Denied, audit
+from app.cli.bootstrap_admin import create_admin
+from app.main import create_app
+from app.persistence.database import DatabaseSettings, create_database_engine
+
+ORIGIN = "http://127.0.0.1:5173"
+EMAIL = "integration@example.com"
+OLD = "integration-only password"
+NEW = "integration-only replacement"
+
+
+@pytest.fixture
+def auth_environment(compose, monkeypatch, tmp_path):
+    for key, val in {
+        "AUTH_MODE": "local",
+        "AUTH_ORIGIN": ORIGIN,
+        "DB_HOST": "127.0.0.1",
+        "DB_PORT": os.environ["TEST_DB_PORT"],
+        "DB_NAME": "asset_registry_test",
+        "DB_USER": "asset_app",
+        "DB_PASSWORD_FILE": os.environ["TEST_DB_APP_FILE"],
+    }.items():
+        monkeypatch.setenv(key, val)
+    for purpose, content in [("LIMIT", b"L"), ("CSRF", b"C"), ("AUDIT", b"A")]:
+        key_file = tmp_path / purpose
+        key_file.write_bytes(sha256(content).digest())
+        monkeypatch.setenv(f"AUTH_{purpose}_KEY_FILE", str(key_file))
+    settings = DatabaseSettings.from_environment()
+    assert settings is not None
+    app_engine = create_database_engine(settings)
+    migrator = create_database_engine(
+        settings.model_copy(
+            update={
+                "user": "asset_migrator",
+                "password_file": Path(os.environ["TEST_DB_MIGRATION_FILE"]),
+            }
+        )
+    )
+    try:
+        assert create_admin(migrator, EMAIL, "テスト管理者", HASH.hash(OLD))
+        yield app_engine, migrator
+    finally:
+        # Fixture data stays within the named test database.
+        with migrator.begin() as conn:
+            conn.execute(
+                text(
+                    "TRUNCATE asset_registry.audit_logs, asset_registry.sessions, asset_registry.users"
+                )
+            )
+            conn.execute(text("DELETE FROM asset_registry.login_limits WHERE scope <> 'global'"))
+            conn.execute(
+                text("UPDATE asset_registry.login_limits SET attempts=0 WHERE scope='global'")
+            )
+        app_engine.dispose()
+        migrator.dispose()
+
+
+def login(client, password=OLD):
+    return client.post(
+        "/api/v1/auth/login",
+        json={"email": EMAIL, "password": password},
+        headers={"Origin": ORIGIN},
+    )
+
+
+def test_two_sessions_change_password_and_logout(auth_environment):
+    app = create_app()
+    with (
+        TestClient(app, base_url=ORIGIN, client=("127.0.0.1", 10000)) as first,
+        TestClient(app, base_url=ORIGIN, client=("127.0.0.1", 10001)) as second,
+    ):
+        first_login = login(first)
+        assert first_login.status_code == 200
+        assert first_login.json()["user"]["role"] == "ADMIN"
+        assert "HttpOnly" in first_login.headers["set-cookie"]
+        assert login(second).status_code == 200
+        assert login(first).status_code == 409
+        first_csrf = first.get("/api/v1/auth/csrf").json()["csrf_token"]
+        second_csrf = second.get("/api/v1/auth/csrf").json()["csrf_token"]
+        assert first_csrf != second_csrf
+        assert "csrf_token" not in first_login.json()
+        assert (
+            first.post(
+                "/api/v1/auth/logout",
+                json={},
+                headers={
+                    "Origin": ORIGIN,
+                    "X-CSRF-Token": second_csrf,
+                },
+            ).status_code
+            == 403
+        )
+        assert (
+            first.post(
+                "/api/v1/auth/change-password",
+                json={
+                    "current_password": OLD,
+                    "new_password": NEW,
+                },
+                headers={"Origin": ORIGIN, "X-CSRF-Token": first_csrf},
+            ).status_code
+            == 204
+        )
+        assert first.get("/api/v1/auth/me").status_code == 401
+        assert second.get("/api/v1/auth/me").status_code == 401
+        assert login(second).status_code == 401
+        assert login(second, NEW).status_code == 200
+        csrf = second.get("/api/v1/auth/csrf").json()["csrf_token"]
+        assert (
+            second.post(
+                "/api/v1/auth/logout",
+                json={},
+                headers={
+                    "Origin": ORIGIN,
+                    "X-CSRF-Token": csrf,
+                },
+            ).status_code
+            == 204
+        )
+        assert second.get("/api/v1/auth/me").status_code == 401
+
+
+def test_validation_and_blind_credentials(auth_environment):
+    app = create_app()
+    with TestClient(app, base_url=ORIGIN, client=("127.0.0.1", 10000)) as client:
+        url = "/api/v1/auth/login"
+        assert client.post(url, content="not json").status_code == 415
+        invalid = client.post(
+            url, json={"unknown-field-private": "private-value"}, headers={"Origin": ORIGIN}
+        )
+        assert invalid.status_code == 422
+        assert "private" not in invalid.text
+        assert client.post(url, json={"email": "a" * 9000, "password": OLD}).status_code == 422
+        assert (
+            client.post(
+                url,
+                json={"email": EMAIL, "password": OLD},
+                headers={"Origin": ORIGIN, "Referer": "https://other.example/"},
+            ).status_code
+            == 403
+        )
+        unknown = client.post(
+            url, json={"email": "unknown@example.com", "password": OLD}, headers={"Origin": ORIGIN}
+        )
+        wrong = login(client, "incorrect password")
+        assert unknown.status_code == wrong.status_code == 401
+        assert unknown.json()["code"] == wrong.json()["code"] == "INVALID_CREDENTIALS"
+        assert unknown.headers["cache-control"] == "no-store"
+        assert "set-cookie" not in wrong.headers
+
+
+def test_atomic_reservation_and_audit_privileges(auth_environment):
+    engine, migrator = auth_environment
+    config = AuthSettings.from_environment()
+    assert config is not None
+    service = AuthService(engine, config)
+    gate = Barrier(20, timeout=10)
+
+    def attempt():
+        gate.wait()
+        try:
+            service._reserve("login", b"same@example.com", b"192.0.2.12", uuid4())
+            return True
+        except Denied as error:
+            assert error.status == 429 and error.retry and error.retry > 0
+            return False
+
+    with ThreadPoolExecutor(max_workers=20) as pool:
+        assert sum(pool.map(lambda _: attempt(), range(20))) == 10
+    assert not create_admin(migrator, "other@example.com", "Other", "placeholder")
+    with engine.begin() as conn:
+        audit(conn, "login_failed", uuid4())
+    for statement in (
+        "SELECT * FROM asset_registry.audit_logs",
+        "UPDATE asset_registry.audit_logs SET target_id=NULL",
+        "DELETE FROM asset_registry.audit_logs",
+        "TRUNCATE asset_registry.audit_logs",
+    ):
+        with pytest.raises(DBAPIError), engine.begin() as conn:
+            conn.execute(text(statement))
+
+
+def test_parallel_capacity_and_expiry(auth_environment):
+    from app.auth.security import keyed
+
+    engine, migrator = auth_environment
+    config = AuthSettings.from_environment()
+    assert config is not None
+    service = AuthService(engine, config)
+    peer = b"192.0.2.13"
+    with migrator.begin() as conn:
+        conn.execute(
+            text("""
+            INSERT INTO asset_registry.login_limits
+            SELECT 'change_account', sha256(n::text::bytea), now(), 1,
+                   now() + interval '10 minutes' FROM generate_series(1,19998) AS n
+        """)
+        )
+        conn.execute(
+            text("""
+            INSERT INTO asset_registry.login_limits
+            VALUES ('login_source', :key, now(), 1, now() + interval '5 minutes')
+        """),
+            {"key": keyed(config.limit_key, "login_source", peer)},
+        )
+    gate = Barrier(2, timeout=5)
+
+    def reserve(value):
+        gate.wait()
+        try:
+            service._reserve("login", value, peer, uuid4())
+            return True
+        except Denied as error:
+            assert (error.status, error.retry) == (429, 1)
+            return False
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sum(pool.map(reserve, [b"first", b"second"])) == 1
+    with migrator.begin() as conn:
+        assert (
+            conn.scalar(
+                text("SELECT count(*) FROM asset_registry.login_limits WHERE scope <> 'global'")
+            )
+            == 20000
+        )
+        conn.execute(
+            text("""
+            UPDATE asset_registry.login_limits
+            SET window_start=now() - interval '2 minutes', expires_at=now() WHERE scope='change_account'
+        """)
+        )
+    service._reserve("login", b"after-expiry", peer, uuid4())
+    with migrator.connect() as conn:
+        assert (
+            conn.scalar(
+                text("SELECT count(*) FROM asset_registry.login_limits WHERE scope <> 'global'")
+            )
+            < 20000
+        )
+
+
+def test_old_login_snapshot_cannot_issue_session_after_password_change(
+    auth_environment, monkeypatch
+):
+    from threading import Event
+
+    engine, _ = auth_environment
+    config = AuthSettings.from_environment()
+    assert config is not None
+    service = AuthService(engine, config)
+    _, _, token = service.login(EMAIL, OLD, b"192.0.2.4", uuid4(), None)
+    with engine.connect() as conn:
+        row = service.require(conn, token)
+        csrf = config.csrf(row["session_id"].bytes)
+    verified, release = Event(), Event()
+    verify = service._verify
+
+    def blocked_verify(password, encoded):
+        out = verify(password, encoded)
+        verified.set()
+        assert release.wait(5)
+        return out
+
+    # Only the delayed login uses this service; password change has its own connection pool use.
+    monkeypatch.setattr(service, "_verify", blocked_verify)
+    with ThreadPoolExecutor(1) as pool:
+        delayed = pool.submit(service.login, EMAIL, OLD, b"192.0.2.5", uuid4(), None)
+        try:
+            assert verified.wait(5)
+            AuthService(engine, config).change_password(
+                token,
+                csrf,
+                OLD,
+                NEW,
+                b"192.0.2.4",
+                uuid4(),
+            )
+        finally:
+            release.set()
+        with pytest.raises(Denied) as caught:
+            delayed.result(timeout=5)
+        assert (caught.value.status, caught.value.code) == (401, "INVALID_CREDENTIALS")
+    with engine.connect() as conn:
+        assert (
+            conn.scalar(
+                text("SELECT count(*) FROM asset_registry.sessions WHERE revoked_at IS NULL")
+            )
+            == 0
+        )
+
+
+def test_pruning_preserves_current_session(auth_environment, monkeypatch):
+    from app.cli import prune_auth
+
+    engine, migrator = auth_environment
+    config = AuthSettings.from_environment()
+    assert config is not None
+    service = AuthService(engine, config)
+    _, _, active = service.login(EMAIL, OLD, b"192.0.2.14", uuid4(), None)
+    _, _, expired = service.login(EMAIL, OLD, b"192.0.2.14", uuid4(), None)
+    from app.auth.security import digest
+
+    with migrator.begin() as conn:
+        conn.execute(
+            text("""
+            UPDATE asset_registry.sessions SET created_at=now()-interval '2 days',
+               expires_at=now()-interval '25 hours' WHERE token_digest=:token
+        """),
+            {"token": digest(expired)},
+        )
+    settings = DatabaseSettings.from_environment()
+    assert settings is not None
+    monkeypatch.setattr(
+        DatabaseSettings,
+        "from_environment",
+        lambda: settings.model_copy(
+            update={
+                "user": "asset_migrator",
+                "password_file": Path(os.environ["TEST_DB_MIGRATION_FILE"]),
+            }
+        ),
+    )
+    assert prune_auth.main() == 0
+    with engine.connect() as conn:
+        assert service.require(conn, active)
+        assert conn.scalar(text("SELECT count(*) FROM asset_registry.sessions")) == 1
+
+
+def test_simultaneous_password_changes_commit_once(auth_environment, monkeypatch):
+    engine, migrator = auth_environment
+    config = AuthSettings.from_environment()
+    assert config is not None
+    service = AuthService(engine, config)
+    _, _, token = service.login(EMAIL, OLD, b"192.0.2.15", uuid4(), None)
+    with engine.connect() as conn:
+        csrf = config.csrf(service.require(conn, token)["session_id"].bytes)
+    both_verified = Barrier(2, timeout=8)
+    verify = service._verify
+
+    def synchronized_verify(password, encoded):
+        valid = verify(password, encoded)
+        both_verified.wait()
+        return valid
+
+    monkeypatch.setattr(service, "_verify", synchronized_verify)
+
+    def change(password):
+        try:
+            service.change_password(token, csrf, OLD, password, b"192.0.2.15", uuid4())
+            return 204
+        except Denied as error:
+            return error.status
+
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(change, [NEW, NEW + " other"])) == [204, 401]
+    with migrator.connect() as conn:
+        assert conn.scalar(text("SELECT auth_version FROM asset_registry.users")) == 2
+        assert (
+            conn.scalar(
+                text(
+                    "SELECT count(*) FROM asset_registry.audit_logs WHERE action='auth.password_changed'"
+                )
+            )
+            == 1
+        )
+
+
+def test_disabled_and_expired_session_behavior(auth_environment):
+    _, migrator = auth_environment
+    app = create_app()
+    with TestClient(app, base_url=ORIGIN, client=("127.0.0.1", 10000)) as client:
+        assert login(client).status_code == 200
+        with migrator.begin() as conn:
+            conn.execute(
+                text("UPDATE asset_registry.users SET is_active=false, auth_version=auth_version+1")
+            )
+        assert client.get("/api/v1/auth/me").status_code == 401
+        denied = login(client)
+        assert denied.status_code == 401 and denied.json()["code"] == "INVALID_CREDENTIALS"
+        with migrator.begin() as conn:
+            conn.execute(text("UPDATE asset_registry.users SET is_active=true"))
+            conn.execute(
+                text("""
+                UPDATE asset_registry.sessions
+                SET created_at=now()-interval '2 hours', expires_at=now()-interval '1 hour'
+            """)
+            )
+        assert login(client).status_code == 200

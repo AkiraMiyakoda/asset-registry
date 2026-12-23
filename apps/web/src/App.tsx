@@ -1,11 +1,6 @@
 import { useEffect, useState } from 'react';
-import createClient from 'openapi-fetch';
-import type { paths } from './api/generated/schema';
-
-const api = createClient<paths>({
-  baseUrl: window.location.origin,
-  fetch: (request) => globalThis.fetch(request),
-});
+import { api } from './api/client';
+import { AuthPanel } from './features/auth/AuthPanel';
 
 type ConnectionStatus = 'loading' | 'connected' | 'failed';
 
@@ -59,6 +54,7 @@ export function App() {
     <main>
       <h1>Asset Registry</h1>
       <p role="status">{messages[status]}</p>
+      {status === 'connected' && <AuthPanel />}
     </main>
   );
 }

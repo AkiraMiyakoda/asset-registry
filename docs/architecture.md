@@ -126,3 +126,5 @@ ADR-0001〜0011 は採択済み。[採択済み ADR の一覧](adr/README.md#採
 - M1-01 の証跡は Codex による公式資料・公開パッケージメタデータの調査、比較案、文書整備。人間の承認は各 ADR と[開発計画](development-plan.md)に記録した。
 
 - **[M1-04 完了](m1-04-review-response.md#第2回独立レビューと最終承認)** — OpenAPI 正本から Web 型を生成する。CI の `API contract` は FastAPI の正規化出力を正本と、再生成した TypeScript 型を追跡済みの型と照合する。Web と API の単体・実 PostgreSQL・Chromium は [テスト戦略](test-strategy.md) に従う。
+
+M1-05 は認証を `app/api/auth.py`、トランザクションと資格情報を `app/auth/` に分ける。永続データはユーザー、セッション、試行制限、監査の4表に保存する。パスワード照合中はDBを保持せず、書き込み時の再認証と試行枠の境界は [ADR-0013](adr/0013-auth-operation.md) に従う。

@@ -108,3 +108,28 @@ Linux x86_64、Docker Engine 29.10.2、Compose 5.8.1 で実施した。ビルド
 | ブラウザ・契約 | Linux x86_64 のヘッドレス Chrome、API の `/openapi.json` を取得、README の生成コマンドを2回実行して `diff -u` | Web の接続成功と API 停止時の失敗表示を確認。実行時の JSON と契約は同内容。再生成2回は正本とバイト単位で一致 |
 
 検証用サービスは停止済みで、検証用ボリュームは保持している。Safari／iOS、Linux x86_64 以外の初回導入、ネットワークが無応答のまま通信だけを維持する場合の実測、専用ツールによる秘密情報検査、公開環境での移行・復元演習、独立レビューは未実施。
+
+## 認証を有効にする
+
+`0002_auth` はユーザー、セッション、試行制限、追加専用の監査テーブルを作る。公開運用の前に現行リビジョンと復元手順を確認してから単独の移行ジョブで適用する。ユーザーまたは監査が存在する状態では通常のダウングレードを拒否する。
+
+ローカルでは `compose.auth.yaml` を追加する。鍵ディレクトリはリポジトリ外に作り、所有者だけが辿れる権限にする。3種類の鍵を個別に生成し、同じ環境の全ワーカーに同じファイルを読み取り専用で渡す。ファイルは32バイトの生値。コンテナUIDが読めることを確認し、値をログや環境変数に貼り付けない。
+
+```sh
+umask 077
+export AUTH_KEY_DIR="$(mktemp -d)"
+for purpose in limit csrf audit; do
+  openssl rand -out "$AUTH_KEY_DIR/$purpose" 32
+  chmod 0444 "$AUTH_KEY_DIR/$purpose"
+done
+export AUTH_MODE=local
+export AUTH_ORIGIN=http://127.0.0.1:5173
+docker compose -f compose.yaml -f compose.auth.yaml up -d --build --wait
+docker compose -f compose.yaml -f compose.auth.yaml run --rm --no-deps migrate python -m app.cli.bootstrap_admin
+```
+
+本人が安全なTTYでメール・表示名・非表示のパスワードを入力する。初期作成と監査は同時に確定し、既存ユーザーを検出した場合は追加しない。移行ロールの権限を使うため運用者に実行を限定する。通常APIに移行ロール資格情報を配らない。
+
+本番モードにはHTTPSオリジンと3つの有効な鍵が必要。固定の安全でない代替鍵は用意しない。現在のコンテナは転送ヘッダーを使わず直接接続元で制限する。共有プロキシ経由では同じ送信元枠になるため、本番で接続元を分離する場合は信頼境界と転送元取得を別途検証する。
+
+鍵は環境と用途ごとに分離する。交換時は全ワーカーの設定をそろえて入れ替える。制限鍵を交換すると旧アカウント・接続元枠には到達せず、固定の全体枠は維持し、旧キー行は期限後に回収する。CSRF鍵を交換した場合はクライアントが専用APIから値を再取得する。監査鍵の世代間の値は相互に照合できない。期限切れ制限枠、猶予期間を過ぎたセッションは単発の運用コマンド `docker compose run --rm --no-deps migrate python -m app.cli.prune_auth` で各500件ずつ整理する。

@@ -1,0 +1,88 @@
+from hashlib import sha256
+from unittest.mock import Mock
+
+import pytest
+from fastapi import Response
+
+from app.api.auth import cookie
+from app.auth.security import AuthSettings, Busy, HashSlots, keyed, normalize_email, normalize_name
+from app.cli import bootstrap_admin
+
+
+def test_email_and_display_name():
+    assert normalize_email("  USER+TAG@bücher.de ") == "user+tag@xn--bcher-kva.de"
+    for value in ("User <user@example.com>", "a\nx@example.com", "é@example.com", "x" * 255):
+        with pytest.raises(ValueError):
+            normalize_email(value)
+    assert normalize_name("  有効な名前  ") == "有効な名前"
+    for name in ("  ", "A\x00B", "x" * 81):
+        with pytest.raises(ValueError, match="Invalid name"):
+            normalize_name(name)
+
+
+def test_key_files_and_production_cookie(tmp_path, monkeypatch):
+    monkeypatch.setenv("AUTH_MODE", "production")
+    monkeypatch.setenv("AUTH_ORIGIN", "http://example.com")
+    with pytest.raises(ValueError, match="invalid|Invalid"):
+        AuthSettings.from_environment()
+    monkeypatch.setenv("AUTH_ORIGIN", "https://example.com")
+    with pytest.raises(ValueError, match="unavailable"):
+        AuthSettings.from_environment()
+    for index, key in enumerate(("LIMIT", "CSRF", "AUDIT")):
+        file = tmp_path / key
+        file.write_bytes(sha256(str(index).encode()).digest())
+        monkeypatch.setenv(f"AUTH_{key}_KEY_FILE", str(file))
+    config = AuthSettings.from_environment()
+    assert config is not None and config.secure
+    assert keyed(config.limit_key, "source", b"same") != keyed(config.limit_key, "account", b"same")
+    response = Response()
+    cookie(response, Mock(config=config), "p" * 43)
+    header = response.headers["set-cookie"]
+    assert header.startswith("__Host-asset_session=")
+    assert "HttpOnly" in header and "Secure" in header and "SameSite=lax" in header
+    assert "Domain" not in header and "Path=/" in header
+    response = Response()
+    cookie(response, Mock(config=config))
+    assert "Max-Age=0" in response.headers["set-cookie"]
+    (tmp_path / "AUDIT").write_bytes(sha256(b"1").digest())
+    with pytest.raises(ValueError, match="distinct"):
+        AuthSettings.from_environment()
+    (tmp_path / "AUDIT").write_bytes(b"short")
+    with pytest.raises(ValueError, match="32 bytes"):
+        AuthSettings.from_environment()
+
+
+def test_hash_releases_capacity_after_error():
+    slots = HashSlots()
+    operation = Mock(side_effect=RuntimeError("deliberate test failure"))
+    with pytest.raises(RuntimeError):
+        slots.run(operation)
+    assert slots.run(lambda: True)
+    for _ in range(10):
+        assert slots.admission.acquire(blocking=False)
+    with pytest.raises(Busy):
+        slots.run(operation)
+
+
+def test_bootstrap_cli_requires_terminal(monkeypatch):
+    monkeypatch.setattr(bootstrap_admin.sys.stdin, "isatty", lambda: False)
+    assert bootstrap_admin.main() == 1
+
+
+def test_bootstrap_cli_confirms_password_before_db_use(monkeypatch):
+    from app.persistence.database import DatabaseSettings
+
+    monkeypatch.setattr(bootstrap_admin.sys, "argv", ["bootstrap_admin"])
+    monkeypatch.setattr(bootstrap_admin.sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(bootstrap_admin.sys.stderr, "isatty", lambda: True)
+    monkeypatch.setattr(DatabaseSettings, "from_environment", lambda: Mock())
+    monkeypatch.setattr("builtins.input", Mock(side_effect=["test@example.com", "Fixture"]))
+    monkeypatch.setattr(
+        bootstrap_admin.getpass,
+        "getpass",
+        Mock(side_effect=["fixture passphrase", "different fixture"]),
+    )
+    make_engine = Mock()
+    monkeypatch.setattr(bootstrap_admin, "create_database_engine", make_engine)
+    assert bootstrap_admin.main() == 1
+    make_engine.assert_not_called()

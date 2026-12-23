@@ -1,8 +1,8 @@
 from alembic import context
 
+from app.auth.tables import metadata
 from app.persistence.database import (
     VERSION_SCHEMA,
-    Base,
     DatabaseSettings,
     MigrationTimeouts,
     create_database_engine,
@@ -20,7 +20,7 @@ try:
     with engine.connect() as connection:
         context.configure(
             connection=connection,
-            target_metadata=Base.metadata,
+            target_metadata=metadata,
             version_table_schema=VERSION_SCHEMA,
         )
         with context.begin_transaction():

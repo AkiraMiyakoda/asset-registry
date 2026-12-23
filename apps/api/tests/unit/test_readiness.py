@@ -132,7 +132,7 @@ def test_child_database_check_logic(monkeypatch, matches):
     monkeypatch.setattr(DatabaseSettings, "from_environment", lambda: settings)
     monkeypatch.setattr(readiness, "create_database_engine", lambda *args, **kwargs: engine)
     context = Mock()
-    context.get_current_heads.return_value = ("0001",) if matches else ()
+    context.get_current_heads.return_value = ("0002_auth",) if matches else ()
     monkeypatch.setattr(readiness.MigrationContext, "configure", lambda *args, **kwargs: context)
     if matches is None:
         engine.connect.side_effect = SQLAlchemyError("unreachable")

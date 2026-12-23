@@ -128,3 +128,7 @@ apps/web/node_modules/.bin/playwright install chromium
 ```
 
 The Docker test script creates and cleans up isolated projects. Run `./scripts/test-db.sh fault` for readiness fault tests. See the [test strategy](docs/test-strategy.md) and [M1-04 verification record](docs/m1-04-verification.md).
+
+### Try authentication
+
+Follow the [database setup guide](docs/database-development.md#認証を有効にする) to enable authentication and create the initial administrator. M1-05 covers sign-in, sign-out, and changing your own password. Asset workflows are planned for later milestones.
