@@ -4,7 +4,7 @@
 
 Asset Registry は、架空の小規模企業で備品の管理と貸出・返却を行う Web アプリケーションと REST API を題材にしたポートフォリオです。要求分析、設計、テスト、レビュー、リリース、運用を通じて、AI を活用したソフトウェア開発の進め方を示します。最終判断は人間の管理者が担います。
 
-**M1-03（データベース・コンテナ基盤）** は完了しました。独立レビューと管理者の承認は[レビュー記録](docs/m1-03-review-response.md)を参照してください。Web 画面で API の接続状態を表示します。認証、資産・貸出管理、CI、公開デモは後続のマイルストーンで扱います。
+**M1-04（品質管理・自動テスト・CI）** は完了しました。Web 画面で API の接続状態を表示します。認証、資産・貸出管理、公開デモは後続のマイルストーンで扱います。[独立レビューと管理者の最終承認](docs/m1-04-review-response.md#第2回独立レビューと最終承認)
 
 Web は TypeScript・React・Vite、API は Python・FastAPI を使用します。採択済みの設計では、データベースに PostgreSQL、開発環境全体の構成に Docker Compose を使用します。
 
@@ -108,3 +108,23 @@ contract=$(mktemp)
 ## ライセンス
 
 プロジェクト本体には [MIT License](LICENSE) が適用されます。第三者の依存ライブラリとテンプレートの表示は[第三者ライセンスの確認記録](docs/third-party-licenses.md)を参照してください。
+
+## 品質検査
+
+上記の固定ツールとロックファイルで依存を導入してから、ローカルと CI で共通のコマンドを実行します。
+
+```sh
+npm --prefix apps/web run check
+npm --prefix apps/web run test:coverage
+(cd apps/api && uv run --locked ruff check . && uv run --locked ruff format --check .)
+(cd apps/api && uv run --locked mypy app migrations scripts tests)
+(cd apps/api && uv run --locked pytest tests/unit --cov=app --cov-report=term-missing)
+./scripts/check-contract.sh
+./scripts/test-db.sh integration
+apps/web/node_modules/.bin/playwright install chromium
+./scripts/test-db.sh e2e
+./scripts/check-dependencies.sh
+./scripts/check-secrets.sh
+```
+
+Docker 検証スクリプトは隔離プロジェクトを作成し、終了時に回収します。準備確認の障害試験は `./scripts/test-db.sh fault` で実行します。[テスト戦略](docs/test-strategy.md)と [M1-04 検証記録](docs/m1-04-verification.md)を参照してください。
