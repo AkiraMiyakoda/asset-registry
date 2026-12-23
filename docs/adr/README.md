@@ -1,0 +1,21 @@
+# ADR 運用
+
+認証・データ整合性・技術選定・API 互換性・運用に継続的な影響がある設計判断を記録する。[仕様書](../specification.md)を要求の正本とし、要求の変更は別途仕様書に反映する。
+
+1. [テンプレート](template.md)を複製し、空いている連番で `NNNN-short-title.md` を作る。関連する仕様の版と要求 ID または節、Issue、代替案、判断根拠を記録する。
+2. 提案中の状態でレビューし、人間の判断と日付を記録してから採択または却下に更新する。
+3. 採択済みの判断を変える場合は新規 ADR を作り、採択後に旧 ADR を置換済みとし、相互に参照する。
+
+採択済み ADR はレビューで承認された記録を追加した時点でここから参照する。初期 ADR の候補は[開発計画](../development-plan.md)で管理する。
+
+## 採択済み ADR
+
+- [ADR-0001 アプリケーションアーキテクチャ](0001-application-architecture.md)
+- [ADR-0002 フロントエンド技術スタック](0002-frontend-stack.md)
+- [ADR-0003 バックエンド技術スタック](0003-backend-stack.md)
+- [ADR-0004 データベースと永続化](0004-database-persistence.md)
+- [ADR-0005 パッケージ管理とバージョン固定](0005-package-management.md)
+- [ADR-0006 API 契約と型生成](0006-api-contract.md)
+- [ADR-0007 認証・認可・セッション管理](0007-authentication-authorization.md)
+- [ADR-0008 テストとコード品質管理](0008-testing-code-quality.md)
+- [ADR-0009 コンテナと実行環境](0009-containers-environments.md)

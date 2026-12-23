@@ -1,0 +1,126 @@
+# Asset Registry アーキテクチャ
+
+**状態 設計 ADR-0001〜0009 採択済み**。根拠は承認済みの[仕様書 v0.1.0](specification.md)。図・ディレクトリ・コマンドの配置は実装の予定を示す。アプリケーション、DB、コンテナ、CI による動作確認は未実施。
+
+## システム構成
+
+単一組織向けのモジュール化モノリスを一つのリポジトリで管理する。Web と API は個別にビルドし、デモでは一つの HTTPS オリジンで配信する。ローカルでは Vite が API のリクエストを転送する。
+
+```mermaid
+flowchart LR
+    Browser["ブラウザ"]
+    Entry["HTTPS 入口 / ローカル Vite"]
+    Web["React 静的 UI"]
+    API["FastAPI /api/v1"]
+    DB[("PostgreSQL")]
+    Migrate["Alembic 移行ジョブ"]
+    Browser -->|"同一オリジン"| Entry
+    Entry -->|"画面・静的資産"| Web
+    Entry -->|"JSON / CSV"| API
+    API -->|"内部接続・アプリロール"| DB
+    Migrate -->|"内部接続・移行ロール"| DB
+```
+
+| コンポーネント | 責務と依存 |
+| --- | --- |
+| Web | 日本語 UI、入力補助、画面状態、権限別表示。型付きクライアントを通して API を呼び出す |
+| API の HTTP 層 | 入力・出力の検証、セッション・CSRF の検証、エラー変換、request_id の付与。ユースケースを呼ぶ |
+| ユースケース | 現在ロール・本人性・対象の判断、状態遷移、トランザクション管理、監査の記録。永続化モジュールを利用する |
+| 永続化 | クエリ、ORM モデル、制約、ロック。同期 SQLAlchemy Session を通じ PostgreSQL に接続する |
+| 移行 | Alembic でスキーマを管理する。実行環境の依存順序は [ADR-0009](adr/0009-containers-environments.md) で扱う |
+
+エラー形式とステータスは仕様第7節に従い、共通ハンドラーが API 応答を組み立てる。HTTP ステータス、処理時間と request_id を記録し、機密値の扱いは[セキュリティ方針](../SECURITY.md)に従う。Web は契約から生成した型を使って通信し、[ADR-0006](adr/0006-api-contract.md) の CI 照合で変更を検出する。
+
+## 認証・認可と書き込み
+
+```mermaid
+sequenceDiagram
+    participant W as ブラウザ
+    participant A as API
+    participant P as PostgreSQL
+    W->>A: ログイン（同一オリジン）
+    A->>P: 試行制限とユーザーを確認
+    A->>A: パスワードを検証
+    A->>P: 新しいセッションを保存
+    A-->>W: セッション Cookie
+    W->>A: 認証済みの CSRF トークン取得
+    W->>A: 書き込み、Cookie と CSRF ヘッダー
+    A->>P: セッションとユーザー状態を確認
+    A->>A: CSRF・ロール・本人性・対象を検証
+    A->>P: 許可された更新と監査を単一の tx で実行
+    A-->>W: 結果と request_id
+```
+
+セッション方式、Cookie、失効、試行上限の設計は [ADR-0007](adr/0007-authentication-authorization.md) を参照する。変更と競合し得るユーザー状態・対象状態は書き込みトランザクション内で保護した上で再確認する。書き込みは一ユースケースにつき一回のコミットとし、資産状態・業務履歴・監査をまとめる。ロック・制約・移行の方針は [ADR-0004](adr/0004-database-persistence.md) に従う。
+
+## 環境
+
+| 環境 | 構成 |
+| --- | --- |
+| ローカル | Linux と Compose。内部 API・DB、一回限りの移行、名前付きボリュームを利用 |
+| CI | GitHub Actions。バージョン固定、実 PostgreSQL、用途別の使い捨て DB で品質ゲートを実行 |
+| デモ | HTTPS の入口、Web 静的配信、API、専用 DB。仕様の隔離条件を満たすまで読み取り専用を提案 |
+
+設定は API 起動時に検証し、公開可能な Web 設定だけをビルドに渡す。環境分離、秘密情報、ヘルスチェック、移行タイミング、復旧は [ADR-0009](adr/0009-containers-environments.md) を参照する。
+
+## 予定ディレクトリ
+
+```text
+asset-registry/
+├── .node-version
+├── .env.example
+├── compose.yaml
+├── .github/workflows/
+├── apps/
+│   ├── web/
+│   │   ├── package.json
+│   │   ├── package-lock.json
+│   │   └── src/
+│   │       ├── app/                 # ルーティングと画面構成
+│   │       ├── features/            # 認証・資産・貸出などの画面とテスト
+│   │       ├── components/          # 共有 UI
+│   │       └── api/                 # 型付き通信、generated/ に契約由来の型
+│   └── api/
+│       ├── .python-version
+│       ├── pyproject.toml
+│       ├── uv.lock
+│       ├── migrations/
+│       ├── tests/
+│       └── app/
+│           ├── api/                 # ルーター・入出力モデル・エラー変換
+│           ├── services/            # 業務ユースケースとトランザクション境界
+│           ├── auth/                # セッション・認可の共通処理
+│           ├── persistence/         # ORM・クエリ・接続
+│           └── settings.py
+├── docs/
+│   ├── specification.md
+│   ├── architecture.md
+│   ├── openapi.json
+│   └── adr/
+├── tests/e2e/
+└── infra/
+```
+
+## 関連 ADR
+
+ADR-0001〜0009 は採択済み。ADR-0010 は提案中。[採択済み ADR の一覧](adr/README.md#採択済み-adr)を参照する。
+
+| ADR | 判断 |
+| --- | --- |
+| [0001](adr/0001-application-architecture.md) | モノレポとコンポーネントの責務 |
+| [0002](adr/0002-frontend-stack.md) | Node.js・TypeScript・React・Vite |
+| [0003](adr/0003-backend-stack.md) | Python・FastAPI・同期 API |
+| [0004](adr/0004-database-persistence.md) | PostgreSQL・ORM・移行・整合性 |
+| [0005](adr/0005-package-management.md) | npm・uv・バージョン固定 |
+| [0006](adr/0006-api-contract.md) | API 契約・型生成 |
+| [0007](adr/0007-authentication-authorization.md) | 認証・認可・セッション |
+| [0008](adr/0008-testing-code-quality.md) | テスト・静的解析・品質ゲート |
+| [0009](adr/0009-containers-environments.md) | コンテナ・CI・デモ構成 |
+| [0010](adr/0010-project-license.md) | 本体ライセンス候補 |
+
+## レビューと次工程
+
+- 仕様書の現行パスは `docs/specification.md`。M0 レビューと仕様書 v0.1.0 の承認は[開発計画](development-plan.md)に記録した。計画の M1-1 と指示上の M1-02 の対応は管理者に確認する。
+- M1-02 へ進む前に、人間が対象 Issue・範囲、M0 の前提、主要技術・アーキテクチャ・認証認可・データ整合性・品質ゲートを確認し、必要な ADR を承認する。その後、対象 OS と CPU を確定し、完全版の固定、クリーンインストール、型生成・起動・空 DB 移行・ビルドを初期化時に検証する。
+- ログイン制限の値と初回パスワード変更、`/readyz` の公開範囲、ユーザー再有効化の契約は関連実装前に承認する。本体ライセンス、デモのホスティング・費用・運用条件は [開発計画](development-plan.md) の判断時期に従う。
+- 証跡は Codex による公式資料・公開パッケージメタデータの調査、比較案、文書整備。人間の承認は各 ADR と開発計画に記録した。独立 AI レビュー、CI、実装検証は未実施。
