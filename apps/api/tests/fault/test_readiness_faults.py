@@ -1,146 +1,175 @@
-import json
+import asyncio
 import os
+import signal
 import time
-from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
+from pathlib import Path
+from types import SimpleNamespace
 
+import httpx
 import psycopg
+import pytest
 from conftest import eventually
 
-
-def test_new_connection_without_handshake(compose, api):
-    # Run the real child with a loopback listener which never sends a PostgreSQL reply.
-    code = """
-import asyncio, json, os, time
+from app.main import create_app
 from app.persistence.readiness import ReadinessProbe
 
-async def main():
-    connections = set()
+
+@pytest.fixture
+def observed_api(compose, monkeypatch):
+    # Only migrate and db run in Compose. The ASGI app uses the production
+    # lifespan and real subprocesses without a periodic health check.
+    assert not compose("ps", "--status", "running", "-q", "api")
+    for name, value in {
+        "DB_HOST": "127.0.0.1",
+        "DB_PORT": os.environ["TEST_DB_PORT"],
+        "DB_NAME": "asset_registry_test",
+        "DB_USER": "asset_app",
+        "DB_PASSWORD_FILE": os.environ["TEST_DB_APP_FILE"],
+    }.items():
+        monkeypatch.setenv(name, value)
+
+    app = create_app()
+    processes: list[asyncio.subprocess.Process] = []
+    spawn = asyncio.create_subprocess_exec
+
+    async def observed_spawn(*args, **kwargs):
+        proc = await spawn(*args, **kwargs)
+        processes.append(proc)
+        return proc
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", observed_spawn)
+    return SimpleNamespace(app=app, processes=processes)
+
+
+@pytest.mark.asyncio
+async def test_new_connection_without_handshake(observed_api, monkeypatch):
+    accepted = asyncio.Event()
+    disconnected = asyncio.Event()
+
     async def listen(reader, writer):
-        connections.add(writer)
+        accepted.set()
         try:
-            await reader.read()
+            # Drain the request without completing the protocol handshake.
+            while await reader.read(1024):
+                pass
         finally:
             writer.close()
             await writer.wait_closed()
-            connections.discard(writer)
-    async with await asyncio.start_server(listen, "127.0.0.1", 0) as server:
-        os.environ["DB_HOST"] = "127.0.0.1"
-        os.environ["DB_PORT"] = str(server.sockets[0].getsockname()[1])
-        probe = ReadinessProbe()
-        start = time.monotonic()
-        result = await probe.check()
-        await probe.close()
-        assert probe._waiters == 0
-        print(json.dumps([result, time.monotonic() - start]))
-asyncio.run(main())
-"""
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        result = pool.submit(compose, "exec", "-T", "api", "python", "-c", code)
-        assert api.get("/healthz").status_code == 200
-        ready, elapsed = json.loads(result.result())
-    print(f"silent handshake: {elapsed:.3f}s")
-    assert ready is False and elapsed <= 5
-    assert api.get("/readyz").status_code == 200
+            disconnected.set()
+
+    server = await asyncio.start_server(listen, "127.0.0.1", 0)
+    assert server.sockets
+    async with server:
+        monkeypatch.setenv("DB_PORT", str(server.sockets[0].getsockname()[1]))
+        app = observed_api.app
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://test"
+            ) as client,
+        ):
+            start = time.monotonic()
+            async with asyncio.timeout(7), asyncio.TaskGroup() as group:
+                result = group.create_task(client.get("/readyz"))
+                await accepted.wait()
+                assert (await client.get("/healthz")).status_code == 200
+            elapsed = time.monotonic() - start
+            assert result.result().status_code == 503 and elapsed <= 5
+            await asyncio.wait_for(disconnected.wait(), timeout=2)
+            assert len(observed_api.processes) == 1
+            child = observed_api.processes[0]
+            assert child.returncode is not None and not Path(f"/proc/{child.pid}").exists()
+            assert app.state.readiness_probe._waiters == 0
+    print(f"accepted silent handshake: {elapsed:.3f}s")
 
 
-def test_authenticated_connection_pause_and_recovery(compose, api):
-    args: dict[str, str | int] = {
-        "host": "127.0.0.1",
-        "port": int(os.environ["TEST_DB_PORT"]),
-        "dbname": "asset_registry_test",
-        "user": "postgres",
-        "password": os.environ["POSTGRES_ADMIN_PASSWORD"],
-        "connect_timeout": 3,
-    }
-    conninfo = psycopg.conninfo.make_conninfo("", **args)
-    with psycopg.connect(conninfo, autocommit=True) as observer:
-
-        def probe_count(waiting=False):
-            query = """
-                SELECT count(*) FROM pg_stat_activity
-                WHERE application_name = 'asset_registry_readiness'
-                """
-            if waiting:
-                query += " AND wait_event_type = 'Lock'"
-            row = observer.execute(query).fetchone()
-            assert row is not None
-            return row[0]
-
-        with psycopg.connect(conninfo) as locker:
-            locker.execute("LOCK TABLE migration.alembic_version IN ACCESS EXCLUSIVE MODE")
-            with ThreadPoolExecutor(max_workers=12) as pool:
-                gate = Barrier(12, timeout=5)
-
-                def request():
-                    gate.wait()
-                    start = time.monotonic()
-                    response = api.get("/readyz")
-                    return response.status_code, time.monotonic() - start
-
-                requests = [pool.submit(request) for _ in range(12)]
-                paused = False
-                try:
-                    eventually(lambda: True if probe_count(waiting=True) == 1 else None, timeout=4)
-                    compose("pause", "db")
-                    paused = True
-                    assert api.get("/healthz").status_code == 200
-                    results = [future.result(timeout=8) for future in requests]
-                    print(f"authenticated pause: max {max(t for _, t in results):.3f}s")
-                    assert all(status == 503 and elapsed <= 5 for status, elapsed in results)
-                finally:
-                    if paused:
-                        compose("unpause", "db")
-                    locker.rollback()
-
-        eventually(lambda: True if api.get("/readyz").status_code == 200 else None)
-        eventually(lambda: True if probe_count() == 0 else None)
-
-
-def test_normal_parallel_requests_share_one_live_database_probe(compose, api):
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pause_db", [False, True], ids=["healthy-shared", "authenticated-pause"])
+async def test_live_parallel_readiness(compose, observed_api, monkeypatch, pause_db):
     conninfo = psycopg.conninfo.make_conninfo(
         "",
         host="127.0.0.1",
-        port=int(os.environ["TEST_DB_PORT"]),
+        port=os.environ["TEST_DB_PORT"],
         dbname="asset_registry_test",
         user="postgres",
         password=os.environ["POSTGRES_ADMIN_PASSWORD"],
         connect_timeout=3,
     )
-    gate = Barrier(12, timeout=5)
+    app = observed_api.app
+    processes = observed_api.processes
 
-    def request():
-        gate.wait()
-        return api.get("/readyz").status_code
-
-    with (
-        psycopg.connect(conninfo, autocommit=True) as observer,
-        psycopg.connect(conninfo) as locker,
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
     ):
-        locker.execute("LOCK TABLE migration.alembic_version IN ACCESS EXCLUSIVE MODE")
+        probe: ReadinessProbe = app.state.readiness_probe
+        all_admitted = asyncio.Event()
+        joined = []
+        shield = asyncio.shield
 
-        def observed_probe():
-            rows = observer.execute("""
-                SELECT pid FROM pg_stat_activity
-                WHERE application_name = 'asset_registry_readiness' AND wait_event_type = 'Lock'
-                """).fetchall()
-            assert len(rows) <= 1
-            return rows[0][0] if rows else None
+        def observe_join(task):
+            if task is probe._active:
+                joined.append(task)
+                if len(joined) == 12:
+                    all_admitted.set()
+            return shield(task)
 
-        with ThreadPoolExecutor(max_workers=12) as pool:
-            requests = [pool.submit(request) for _ in range(12)]
+        with (
+            psycopg.connect(conninfo, autocommit=True) as observer,
+            psycopg.connect(conninfo) as locker,
+        ):
+
+            def probe_sessions(waiting: bool = False) -> list[tuple[int]]:
+                query = """
+                    SELECT pid FROM pg_stat_activity
+                    WHERE application_name = 'asset_registry_readiness'
+                      AND usename = 'asset_app' AND datname = 'asset_registry_test'
+                    """
+                if waiting:
+                    query += " AND wait_event_type = 'Lock'"
+                return observer.execute(query).fetchall()
+
+            locker.execute("LOCK TABLE migration.alembic_version IN ACCESS EXCLUSIVE MODE")
+            paused = False
+            start = time.monotonic()
             try:
-                assert eventually(observed_probe, timeout=3)
+                with monkeypatch.context() as patch:
+                    patch.setattr(asyncio, "shield", observe_join)
+                    async with asyncio.timeout(8), asyncio.TaskGroup() as group:
+                        requests = [group.create_task(client.get("/readyz")) for _ in range(12)]
+                        await all_admitted.wait()
+                        assert len(set(joined)) == 1 and probe._waiters == 12
+                        sessions = await asyncio.to_thread(
+                            eventually, lambda: probe_sessions(waiting=True) or None, 3
+                        )
+                        assert len(sessions) == 1 and len(processes) == 1
+                        if pause_db:
+                            await asyncio.to_thread(compose, "pause", "db")
+                            paused = True
+                            assert await asyncio.to_thread(
+                                compose, "ps", "--status", "paused", "-q", "db"
+                            )
+                            assert (await client.get("/healthz")).status_code == 200
+                        else:
+                            locker.rollback()
+                elapsed = time.monotonic() - start
+                assert [item.result().status_code for item in requests] == [
+                    503 if pause_db else 200
+                ] * 12
+                assert probe._waiters == 0 and len(processes) == 1
+                child = processes[0]
+                assert not Path(f"/proc/{child.pid}").exists()
+                if pause_db:
+                    assert child.returncode == -signal.SIGKILL and elapsed <= 5
+                    assert await asyncio.to_thread(compose, "ps", "--status", "paused", "-q", "db")
+                else:
+                    assert child.returncode == 0
             finally:
+                if paused:
+                    await asyncio.to_thread(compose, "unpause", "db")
                 locker.rollback()
-            assert [future.result(timeout=7) for future in requests] == [200] * 12
-        eventually(
-            lambda: (
-                True
-                if not observer.execute("""
-                SELECT pid FROM pg_stat_activity
-                WHERE application_name = 'asset_registry_readiness'
-                """).fetchall()
-                else None
-            )
-        )
+
+            assert (await client.get("/readyz")).status_code == 200
+            await asyncio.to_thread(eventually, lambda: True if not probe_sessions() else None)
+            assert probe._waiters == 0
+    print(f"12 shared requests; paused={pause_db}; elapsed={elapsed:.3f}s; one child reaped")

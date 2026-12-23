@@ -28,26 +28,39 @@ test('real same-origin health check and missing AbortSignal APIs', async ({
 
 test('shows the failure when the isolated API stops', async ({ page }) => {
   const project = process.env.TEST_COMPOSE_PROJECT;
-  expect(project).toMatch(/^asset-m104-[a-z0-9]+$/);
-  execFileSync(
-    'docker',
-    [
-      'compose',
-      '--env-file',
-      '/dev/null',
-      '-p',
-      project!,
-      '-f',
-      'compose.yaml',
-      '-f',
-      'tests/compose.test.yaml',
-      'stop',
-      'api',
-    ],
-    { cwd: root, timeout: 30_000 },
-  );
-  await page.goto('/');
-  await expect(page.getByRole('status')).toHaveText(
-    'API への通信に失敗しました',
-  );
+  if (!project || !/^asset-m104-[a-z0-9]+$/.test(project)) {
+    throw new Error('Run E2E with the isolated Compose test script');
+  }
+  const compose = (...args: string[]) =>
+    execFileSync(
+      'docker',
+      [
+        'compose',
+        '--env-file',
+        '/dev/null',
+        '-p',
+        project,
+        '-f',
+        'compose.yaml',
+        '-f',
+        'tests/compose.test.yaml',
+        ...args,
+      ],
+      { cwd: root, timeout: 25_000 },
+    );
+
+  test.setTimeout(70_000);
+  try {
+    compose('stop', 'api');
+    await page.goto('/');
+    await expect(page.getByRole('status')).toHaveText(
+      'API への通信に失敗しました',
+    );
+  } finally {
+    compose('up', '-d', '--no-deps', '--wait', '--wait-timeout', '20', 'api');
+    // Probe through the Web service after Docker resolves the current API address.
+    await expect
+      .poll(async () => (await page.request.get('/healthz')).status())
+      .toBe(200);
+  }
 });

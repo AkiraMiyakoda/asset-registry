@@ -9,9 +9,9 @@ printf '%s  %s\n' 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470
 tar -xzf "$archive" -C "$scratch" gitleaks
 status=0
 scanner="$scratch/gitleaks"
-"$scanner" git --redact=100 --no-banner --log-opts="--all" . || status=1
+"$scanner" git --redact=100 --no-banner --log-opts="--all --diff-merges=separate" . || status=1
 if [[ -n "${BASE_SHA:-}" && -n "${HEAD_SHA:-}" ]]; then
-  "$scanner" git --redact=100 --no-banner --log-opts="$BASE_SHA..$HEAD_SHA" . || status=1
+  "$scanner" git --redact=100 --no-banner --log-opts="--diff-merges=separate $BASE_SHA..$HEAD_SHA" . || status=1
 fi
 mkdir "$scratch/tracked"
 git archive HEAD | tar -x -C "$scratch/tracked"

@@ -55,25 +55,38 @@ async def test_one_process_and_http_statuses(monkeypatch, size, rejected):
 
 @pytest.mark.asyncio
 async def test_cancellation_does_not_cancel_shared_probe(monkeypatch):
-    started = asyncio.Event()
+    both_admitted = asyncio.Event()
     release = asyncio.Event()
 
     async def run():
-        started.set()
         await release.wait()
         return True
 
     probe = readiness.ReadinessProbe()
-    monkeypatch.setattr(probe, "_run", run)
+    execute = AsyncMock(side_effect=run)
+    monkeypatch.setattr(probe, "_run", execute)
+    shield = asyncio.shield
+    shared = []
+
+    def track_waiter(task):
+        shared.append(task)
+        if len(shared) == 2:
+            both_admitted.set()
+        return shield(task)
+
+    monkeypatch.setattr(asyncio, "shield", track_waiter)
     async with asyncio.timeout(3), asyncio.TaskGroup() as group:
         first = group.create_task(probe.check())
-        await started.wait()
+        second = group.create_task(probe.check())
+        await both_admitted.wait()
+        assert shared[0] is shared[1] and probe._waiters == 2
         first.cancel()
         with pytest.raises(asyncio.CancelledError):
             await first
-        second = group.create_task(probe.check())
+        assert not shared[0].done()
         release.set()
     assert second.result()
+    execute.assert_awaited_once()
     assert probe._waiters == 0
     await probe.close()
     assert not await probe.check()

@@ -18,11 +18,16 @@ done
 compose() {
   docker compose --env-file /dev/null -p "$TEST_COMPOSE_PROJECT" -f "$root/compose.yaml" -f "$root/tests/compose.test.yaml" "$@"
 }
+test_pid=
 cleanup() {
   local status=$?
   trap - EXIT
+  if [[ -n "$test_pid" ]]; then
+    kill -TERM -- "-$test_pid" 2>/dev/null || true
+    wait "$test_pid" 2>/dev/null || true
+  fi
   compose unpause db >/dev/null 2>&1 || true
-  if ! compose down --volumes --timeout 10; then
+  if ! compose down --volumes --rmi local --timeout 10; then
     status=1
   fi
   local report="$root/test-results/$mode.xml"
@@ -52,15 +57,24 @@ printf '%s' "$POSTGRES_MIGRATION_PASSWORD" > "$scratch/migration"
 
 services=(api)
 if [[ "$mode" == e2e ]]; then services=(web); fi
+if [[ "$mode" == fault ]]; then services=(migrate); fi
+docker compose version
 compose config --quiet
 compose up --build --wait --wait-timeout 120 "${services[@]}"
 export TEST_DB_PORT=$(compose port db 5432 | awk -F: '{print $NF}')
-export TEST_API_URL="http://$(compose port api 8000)"
+if [[ "$mode" != fault ]]; then
+  export TEST_API_URL="http://$(compose port api 8000)"
+fi
 export TEST_DB_APP_FILE="$scratch/app" TEST_DB_MIGRATION_FILE="$scratch/migration"
 if [[ "$mode" == e2e ]]; then
   export TEST_WEB_URL="http://$(compose port web 5173)"
-  npm --prefix apps/web run test:e2e
+  setsid npm --prefix apps/web run test:e2e -- "${@:2}" &
 else
   cd apps/api
-  uv run --locked pytest "tests/$mode" -q -rA --tb=short --junitxml="../../test-results/$mode.xml"
+  setsid uv run --locked pytest "tests/$mode" -q -rA --tb=short --junitxml="../../test-results/$mode.xml" &
 fi
+test_pid=$!
+status=0
+wait "$test_pid" || status=$?
+test_pid=
+exit "$status"

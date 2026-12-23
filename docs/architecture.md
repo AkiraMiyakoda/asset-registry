@@ -122,8 +122,7 @@ ADR-0001〜0011 は採択済み。[採択済み ADR の一覧](adr/README.md#採
 
 - **M1-02 承認済み** — 固定ランタイムとロックファイル、Web・API の最小構成、同一オリジンの疎通、`/healthz`、[最小 OpenAPI 契約](openapi.json)。Linux x86_64 でクリーンインストール、起動、型検査・ビルド、Chrome での疎通を検証した。[レビュー対応記録](m1-02-review-response.md)に検証条件、承認、残課題を記載する。
 - **M1-03 完了** — ローカル Compose で `db` の準備完了後に `migrate` を実行し、API と Web を起動する。内部の `/readyz` は業務用プールと分離した子プロセスで DB とリビジョンを確認する。同一ワーカーの要求でプローブ結果を共有する方式は [ADR-0011](adr/0011-readiness-probe.md) に従う。移行接続は専用の実行・ロック待ち期限を持つ。[DB 開発手順](database-development.md) と[レビュー対応記録](m1-03-review-response.md)を参照する。
-- **後続タスク** — OpenAPI からの TypeScript 型生成、契約・生成物の整合性チェックを含む CI の整備。
 - ログイン制限の値と初回パスワード変更、公開デモでの `/readyz` の取扱い、ユーザー再有効化の契約は関連実装前に承認する。本体ライセンス、デモのホスティング・費用・運用条件は [開発計画](development-plan.md) の判断時期に従う。
 - M1-01 の証跡は Codex による公式資料・公開パッケージメタデータの調査、比較案、文書整備。人間の承認は各 ADR と[開発計画](development-plan.md)に記録した。
 
-- **M1-04 品質基盤** — OpenAPI 正本から Web 型を生成し、実装からの契約出力と両方を CI で照合する。Web と API の単体・実 PostgreSQL・Chromium は [テスト戦略](test-strategy.md) に従う。
+- **M1-04 品質基盤** — OpenAPI 正本から Web 型を生成する。CI の `API contract` は FastAPI の正規化出力を正本と、再生成した TypeScript 型を追跡済みの型と照合する。Web と API の単体・実 PostgreSQL・Chromium は [テスト戦略](test-strategy.md) に従う。
