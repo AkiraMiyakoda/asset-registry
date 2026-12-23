@@ -137,3 +137,65 @@ for (const operation of ['ログアウト', '変更する'] as const) {
     await expect(other.getByText('別の検証利用者 (MEMBER)')).toBeVisible();
   });
 }
+
+test('a delayed identity check cannot replace the identity from another tab', async ({
+  page,
+  context,
+  users,
+  baseURL,
+}) => {
+  if (!baseURL) throw new Error('Missing test origin');
+  const other = await context.newPage();
+  await signIn(page, users.password);
+  await other.goto('/');
+  await expect(
+    other.getByRole('heading', { name: 'アカウント' }),
+  ).toBeVisible();
+
+  const captured = deferred();
+  const release = deferred();
+  const finished = deferred();
+  await page.route(
+    '**/api/v1/auth/me',
+    async (route) => {
+      const oldResponse = await route.fetch();
+      captured.resolve();
+      try {
+        await release.promise;
+        await route.fulfill({ response: oldResponse });
+      } catch {
+        // A notified tab aborts the obsolete fetch.
+      } finally {
+        finished.resolve();
+      }
+    },
+    { times: 1 },
+  );
+  await page.reload();
+  await captured.promise;
+  try {
+    const token: { csrf_token: string } = await (
+      await other.request.get('/api/v1/auth/csrf')
+    ).json();
+    const logout = await other.request.post('/api/v1/auth/logout', {
+      data: {},
+      headers: { Origin: baseURL, 'X-CSRF-Token': token.csrf_token },
+    });
+    expect(logout.status()).toBe(204);
+    const login = await other.request.post('/api/v1/auth/login', {
+      data: { email: 'other@example.com', password: users.other },
+      headers: { Origin: baseURL },
+    });
+    expect(login.status()).toBe(200);
+    await other.evaluate(() => {
+      const channel = new BroadcastChannel('asset-registry-auth');
+      channel.postMessage('changed');
+      channel.close();
+    });
+    await expect(page.getByText('別の検証利用者 (MEMBER)')).toBeVisible();
+  } finally {
+    release.resolve();
+    await finished.promise;
+  }
+  await expect(page.getByText('別の検証利用者 (MEMBER)')).toBeVisible();
+});
