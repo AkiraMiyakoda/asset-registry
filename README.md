@@ -4,9 +4,82 @@
 
 Asset Registry is a portfolio project for building a web app and REST API to track equipment, loans, and returns at a fictional small company. It demonstrates AI-assisted software development from requirements and design through testing, review, release, and operations. A human maintainer owns the final decisions.
 
-The project is in **M0 (requirements review and development setup)**. The application, CI, and public demo are planned. Setup instructions and verification results will be published as those milestones are completed.
+The project is in **M1-02 (project initialization)**. The web page shows the API connection status. Database integration, authentication, asset and loan management, CI, and the public demo are planned for later milestones.
 
-The proposed stack is TypeScript, React, and Vite for the web app, Python and FastAPI for the API, PostgreSQL for storage, and Docker Compose for local development.
+The web app uses TypeScript, React, and Vite. The API uses Python and FastAPI. The approved design uses PostgreSQL for storage and Docker Compose for the full local environment.
+
+## Local development
+
+Use Node.js **24.24.0**, npm **11.21.3**, CPython **3.14.11**, and uv **0.13.9**. The repository pins Node.js in `.node-version` and Python in `apps/api/.python-version`.
+
+Before running `npm ci`, select Node.js 24.24.0 in your version manager or prepend the extracted release's `bin` directory to PATH. Replace the path below with the actual location.
+
+```sh
+export PATH="/path/to/node-v24.24.0/bin:$PATH"
+node --version  # v24.24.0
+npm --version   # 11.21.3
+```
+
+If npm reports `EBADENGINE`, compare its `Actual` versions with the values above. Select the same versions in each terminal used to run web commands.
+
+### Install Python
+
+Check that `uv --version` reports 0.13.9, then try `uv python install 3.14.11`. That release of uv can report `No download found` when its catalog lacks the requested build. On Linux x86_64 with glibc, you can download and extract the [Astral release archive](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215).
+
+```sh
+python_dir=$(mktemp -d)
+curl -fL https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.14.11%2B20261215-x86_64-unknown-linux-gnu-install_only.tar.gz -o "$python_dir/cpython.tar.gz"
+printf '%s  %s\n' a4077fcbc4043af06bde0e6739bacc660dcbacb52d39d0f69287031f6113d018 "$python_dir/cpython.tar.gz" | sha256sum -c - &&
+  tar -xzf "$python_dir/cpython.tar.gz" -C "$python_dir"
+"$python_dir/python/bin/python3.14" --version  # Python 3.14.11
+export PATH="$python_dir/python/bin:$PATH"
+```
+
+For other operating systems or CPU architectures, use a matching archive from that release or [Python.org's 3.14.11 release](https://www.python.org/downloads/release/python-31411/). Check the executable with `--version` and add it to PATH, or run `uv sync --locked --python /path/to/python3.14` from `apps/api`. After installing dependencies, verify that `(cd apps/api && uv run --locked python --version)` reports `Python 3.14.11`.
+
+Install from the lockfiles from the repository root.
+
+```sh
+npm --prefix apps/web ci
+(cd apps/api && uv sync --locked)
+```
+
+Start the API and web development servers from the repository root in separate terminals.
+
+```sh
+(cd apps/api && uv run --locked uvicorn app.main:app --host 127.0.0.1 --port 8000)
+```
+
+```sh
+npm --prefix apps/web run dev
+```
+
+Open [the web app](http://127.0.0.1:5173/). The page displays a loading state followed by a connection result in Japanese. Stop the API and reload the page to see the connection error. Vite forwards the browser's same-origin `/healthz` request to the API.
+
+```sh
+curl -fsS http://127.0.0.1:8000/healthz
+curl -fsS http://127.0.0.1:8000/openapi.json
+npm --prefix apps/web run typecheck
+npm --prefix apps/web run build
+```
+
+The health response is `{"status":"ok"}`. Run `npm --prefix apps/web run check` to run both type checking and the build. The build writes to `apps/web/dist/`. To serve the build outside Vite development, route `/healthz` to the API at the same origin.
+
+The API starts with its OpenAPI JSON endpoint enabled. Set `ASSET_REGISTRY_OPENAPI_ENABLED=false` in the API process environment to disable it. [The example file](apps/api/.env.example) documents the setting.
+
+### OpenAPI contract
+
+To compare the [canonical contract](docs/openapi.json) with the implementation, run the following from the repository root. The server can be stopped. The generator sorts JSON keys, and `diff` prints nothing when the files agree.
+
+```sh
+contract=$(mktemp)
+(cd apps/api && uv run --locked python -c 'import json; from app.main import app; print(json.dumps(app.openapi(), indent=2, sort_keys=True))') > "$contract" &&
+  diff -u docs/openapi.json "$contract"
+```
+
+For an intentional contract change, inspect the diff, then run `cp "$contract" docs/openapi.json` to update the contract and review it with the implementation.
+
+## Project documents
 
 - [System specification (Japanese)](docs/specification.md)
 - [Development plan (Japanese)](docs/development-plan.md)
