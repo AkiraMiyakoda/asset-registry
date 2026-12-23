@@ -4,11 +4,26 @@
 
 Asset Registry is a portfolio project for building a web app and REST API to track equipment, loans, and returns at a fictional small company. It demonstrates AI-assisted software development from requirements and design through testing, review, release, and operations. A human maintainer owns the final decisions.
 
-The project is in **M1-02 (project initialization)**. The web page shows the API connection status. Database integration, authentication, asset and loan management, CI, and the public demo are planned for later milestones.
+**M1-03 (database and container foundation)** is complete. The web page shows the API connection status. Authentication, asset and loan management, CI, and the public demo are planned for later milestones. [Independent review and maintainer approval](docs/m1-03-review-response.md)
 
 The web app uses TypeScript, React, and Vite. The API uses Python and FastAPI. The approved design uses PostgreSQL for storage and Docker Compose for the full local environment.
 
-## Local development
+## Run with Docker Compose
+
+The local stack consists of Vite, FastAPI, PostgreSQL 18, and a one-time Alembic migration job. Generate three local passwords in an ignored `.env` using the [database setup guide](docs/database-development.md), then run:
+
+```sh
+docker compose config --quiet
+docker compose up -d --build --wait
+docker compose ps --all
+docker compose stop
+```
+
+The web app binds to loopback on port 5173 by default. Set `WEB_PORT` in `.env` if that port is in use. The PostgreSQL volume persists after stopping the stack. The guide covers DB roles, readiness, migrations, and recovery.
+
+## Local development without containers
+
+These commands run the web app and API independently for frontend work. Without database settings, `/healthz` stays available and `/readyz` reports unavailable.
 
 Use Node.js **24.24.0**, npm **11.21.3**, CPython **3.14.11**, and uv **0.13.9**. The repository pins Node.js in `.node-version` and Python in `apps/api/.python-version`.
 

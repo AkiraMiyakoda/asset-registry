@@ -4,11 +4,26 @@
 
 Asset Registry は、架空の小規模企業で備品の管理と貸出・返却を行う Web アプリケーションと REST API を題材にしたポートフォリオです。要求分析、設計、テスト、レビュー、リリース、運用を通じて、AI を活用したソフトウェア開発の進め方を示します。最終判断は人間の管理者が担います。
 
-現在は **M1-02（プロジェクト初期化）** です。Web 画面で API の接続状態を表示します。DB 接続、認証、資産・貸出管理、CI、公開デモは後続のマイルストーンで扱います。
+**M1-03（データベース・コンテナ基盤）** は完了しました。独立レビューと管理者の承認は[レビュー記録](docs/m1-03-review-response.md)を参照してください。Web 画面で API の接続状態を表示します。認証、資産・貸出管理、CI、公開デモは後続のマイルストーンで扱います。
 
 Web は TypeScript・React・Vite、API は Python・FastAPI を使用します。採択済みの設計では、データベースに PostgreSQL、開発環境全体の構成に Docker Compose を使用します。
 
-## ローカル開発
+## Docker Compose で起動
+
+ローカル構成は Vite、FastAPI、PostgreSQL 18、一回実行の Alembic 移行ジョブです。[DB 開発手順](docs/database-development.md)に沿って追跡対象外の `.env` に3種類のローカルパスワードを用意してから、次を実行します。
+
+```sh
+docker compose config --quiet
+docker compose up -d --build --wait
+docker compose ps --all
+docker compose stop
+```
+
+Web は既定でループバックの 5173 ポートに公開します。ポートが競合する場合は `.env` で `WEB_PORT` を変更してください。停止後も PostgreSQL のボリュームは保持されます。DB ロール、準備状態、移行、復旧は開発手順を参照してください。
+
+## コンテナを使わないローカル開発
+
+Web と API を単独で起動する手順です。DB 設定がない場合も `/healthz` は利用でき、`/readyz` は準備未完了を返します。
 
 Node.js **24.24.0**、npm **11.21.3**、CPython **3.14.11**、uv **0.13.9** を使用します。Node.js は `.node-version`、Python は `apps/api/.python-version` で固定しています。
 

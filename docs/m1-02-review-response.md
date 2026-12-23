@@ -50,3 +50,8 @@
 - 残課題（Low） — `/healthz` の OpenAPI 応答スキーマに `status` の必須指定がない。現行 API は `{"status":"ok"}` を返す。[M1-03 の修正項目](development-plan.md#m1-1-の進捗)として、必須指定と契約の再生成・照合を引き継ぐ。
 - 未検証 — Safari／iOS 実機、Linux x86_64 以外での初回導入、専用ツールによる秘密情報検査。
 - 2026-12-23 ユーザーが、第2回レビューの4件が Resolved であり新たに Critical・High・Medium の指摘がないことを確認し、M1-02 の完了と M1-03 への移行を承認した（本会話）。承認は現在の開発段階での移行可否に関する判断であり、上記の未検証項目は引き続き未検証として扱う。
+
+## M1-03 での引き継ぎ対応
+
+- [HealthResponse](../apps/api/app/api/health.py) の `status` を必須にし、ハンドラーで `status="ok"` を明示して返す。[OpenAPI 契約](openapi.json)の `required` と実応答の `{"status":"ok"}` を照合した。
+- `/readyz` の正常時 200 と異常時 503 も契約と実応答を照合した。契約の再生成2回に差分はなかった。[M1-03 の検証記録](database-development.md#検証記録)を参照。第3回独立レビューでも稼働中の OpenAPI と正本の一致を確認した。[独立レビュー結果](m1-03-review-response.md#第3回独立レビューと最終判定)を参照。

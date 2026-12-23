@@ -19,3 +19,4 @@
 - [ADR-0007 認証・認可・セッション管理](0007-authentication-authorization.md)
 - [ADR-0008 テストとコード品質管理](0008-testing-code-quality.md)
 - [ADR-0009 コンテナと実行環境](0009-containers-environments.md)
+- [ADR-0011 準備確認の実行分離と結果共有](0011-readiness-probe.md)

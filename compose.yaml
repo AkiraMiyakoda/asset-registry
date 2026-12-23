@@ -1,0 +1,83 @@
+x-database-environment: &database-environment
+  DB_HOST: db
+  DB_NAME: ${POSTGRES_DB:-asset_registry}
+
+services:
+  db:
+    build: ./infra/postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: ${POSTGRES_DB:-asset_registry}
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_admin_password
+      POSTGRES_INITDB_ARGS: --auth-local=peer --auth-host=scram-sha-256
+      TZ: UTC
+    secrets: [db_admin_password, db_migration_password, db_app_password]
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    networks: [database]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    stop_grace_period: 30s
+
+  migrate:
+    build: ./apps/api
+    init: true
+    command: [alembic, upgrade, head]
+    environment:
+      <<: *database-environment
+      DB_USER: asset_migrator
+      DB_PASSWORD_FILE: /run/secrets/db_migration_password
+      MIGRATION_STATEMENT_TIMEOUT_MS: ${MIGRATION_STATEMENT_TIMEOUT_MS:-300000}
+      MIGRATION_LOCK_TIMEOUT_MS: ${MIGRATION_LOCK_TIMEOUT_MS:-5000}
+    secrets: [db_migration_password]
+    networks: [database]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    build: ./apps/api
+    init: true
+    environment:
+      <<: *database-environment
+      DB_USER: asset_app
+      DB_PASSWORD_FILE: /run/secrets/db_app_password
+    secrets: [db_app_password]
+    networks: [default, database]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: [CMD, python, -c, 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/readyz", timeout=8).close()']
+      interval: 5s
+      timeout: 10s
+      retries: 8
+
+  web:
+    build: ./apps/web
+    init: true
+    environment:
+      API_PROXY_TARGET: http://api:8000
+    ports:
+      - "127.0.0.1:${WEB_PORT:-5173}:5173"
+    depends_on:
+      api:
+        condition: service_healthy
+
+networks:
+  database:
+    internal: true
+
+volumes:
+  postgres_data:
+
+secrets:
+  db_admin_password:
+    environment: POSTGRES_ADMIN_PASSWORD
+  db_migration_password:
+    environment: POSTGRES_MIGRATION_PASSWORD
+  db_app_password:
+    environment: POSTGRES_APP_PASSWORD

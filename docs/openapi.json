@@ -5,12 +5,28 @@
         "properties": {
           "status": {
             "const": "ok",
-            "default": "ok",
             "title": "Status",
             "type": "string"
           }
         },
+        "required": [
+          "status"
+        ],
         "title": "HealthResponse",
+        "type": "object"
+      },
+      "UnavailableResponse": {
+        "properties": {
+          "status": {
+            "const": "unavailable",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "UnavailableResponse",
         "type": "object"
       }
     }
@@ -37,6 +53,34 @@
           }
         },
         "summary": "Get Health"
+      }
+    },
+    "/readyz": {
+      "get": {
+        "operationId": "getReadiness",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnavailableResponse"
+                }
+              }
+            },
+            "description": "Not ready"
+          }
+        },
+        "summary": "Get Readiness"
       }
     }
   }
