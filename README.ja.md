@@ -101,3 +101,10 @@ contract=$(mktemp)
 - [貢献規約](CONTRIBUTING.md)
 - [AI 開発方針](docs/ai-development-policy.md)
 - [テスト戦略](docs/test-strategy.md)
+- [アーキテクチャ](docs/architecture.md)
+- [設計判断記録（ADR）](docs/adr/README.md)
+- [M1-03 のレビューと未検証事項](docs/m1-03-review-response.md#未検証事項の引き継ぎ)
+
+## ライセンス
+
+プロジェクト本体には [MIT License](LICENSE) が適用されます。第三者の依存ライブラリとテンプレートの表示は[第三者ライセンスの確認記録](docs/third-party-licenses.md)を参照してください。

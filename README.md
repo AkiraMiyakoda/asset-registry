@@ -101,3 +101,10 @@ For an intentional contract change, inspect the diff, then run `cp "$contract" d
 - [Contribution guide (Japanese)](CONTRIBUTING.md)
 - [AI development policy (Japanese)](docs/ai-development-policy.md)
 - [Test strategy (Japanese)](docs/test-strategy.md)
+- [Architecture](docs/architecture.md)
+- [Architecture decision records](docs/adr/README.md)
+- [M1-03 review and verification limits](docs/m1-03-review-response.md#未検証事項の引き継ぎ)
+
+## License
+
+The project source is licensed under the [MIT License](LICENSE). [Third-party licenses](docs/third-party-licenses.md) are recorded separately.
