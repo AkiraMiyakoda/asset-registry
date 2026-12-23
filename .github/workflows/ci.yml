@@ -85,7 +85,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-quality
-      - run: apps/web/node_modules/.bin/playwright install --with-deps chromium
+      - run: apps/web/node_modules/.bin/playwright install --only-shell chromium
       - run: ./scripts/test-db.sh e2e
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
