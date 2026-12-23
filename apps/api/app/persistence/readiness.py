@@ -83,7 +83,7 @@ class ReadinessProbe:
                     stderr=asyncio.subprocess.DEVNULL,
                 )
                 return await process.wait() == 0
-        except (TimeoutError, OSError):
+        except TimeoutError, OSError:
             return False
         finally:
             if process is not None and process.returncode is None:

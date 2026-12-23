@@ -21,7 +21,7 @@
 | M1-02 プロジェクト初期化 | 完了（2026-12-23 人間承認） | 固定ランタイム、ロックファイル、Web・API 起動、`/healthz` 疎通、OpenAPI 契約、型検査、ビルドを検証済み。[レビュー・承認記録](m1-02-review-response.md) |
 | M1-03 DB・移行基盤 | 完了（2026-12-23 人間承認） | PostgreSQL・Compose・Alembic・`/readyz` を整備した。`HealthResponse.status` を必須にし、実応答と [OpenAPI 契約](openapi.json)の一致を確認した。[DB 開発手順](database-development.md)・[レビューと最終承認](m1-03-review-response.md#人間による最終承認) |
 
-M1-04 への移行は承認済み。着手は別途指示を受けて行う。型生成と CI は後続作業で扱う。[未検証事項](m1-03-review-response.md#未検証事項の引き継ぎ)は公開リリース時の品質判断と後続の非機能検証に引き継ぐ。
+M1-04 の計画は 2026-12-24 に人間が承認した。実装と検証の証跡は [M1-04 検証記録](m1-04-verification.md) を参照する。独立レビューと最終承認後に完了とする。[未検証事項](m1-03-review-response.md#未検証事項の引き継ぎ)は公開リリース時の品質判断と後続の非機能検証に引き継ぐ。
 
 ### 登録候補一覧
 

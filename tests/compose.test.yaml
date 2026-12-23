@@ -1,0 +1,17 @@
+services:
+  db:
+    networks: [database, default]
+    ports:
+      - target: 5432
+        published: '0'
+        host_ip: 127.0.0.1
+  api:
+    ports:
+      - target: 8000
+        published: '0'
+        host_ip: 127.0.0.1
+  web:
+    ports: !override
+      - target: 5173
+        published: '0'
+        host_ip: 127.0.0.1

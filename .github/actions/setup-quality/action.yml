@@ -1,0 +1,35 @@
+name: Install locked quality dependencies
+description: Verify Node, npm, CPython and uv and install their locked dependencies
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version-file: .node-version
+        cache: npm
+        cache-dependency-path: apps/web/package-lock.json
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        version: '0.13.9'
+        enable-cache: true
+        cache-dependency-glob: apps/api/uv.lock
+    - name: Install verified CPython 3.14.11
+      shell: bash
+      run: |
+        dir=$(mktemp -d "$RUNNER_TEMP/asset-python-XXXXXX")
+        curl -fsSL https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.14.11%2B20261215-x86_64-unknown-linux-gnu-install_only.tar.gz -o "$dir/cpython.tar.gz"
+        printf '%s  %s\n' a4077fcbc4043af06bde0e6739bacc660dcbacb52d39d0f69287031f6113d018 "$dir/cpython.tar.gz" | sha256sum -c -
+        tar -xzf "$dir/cpython.tar.gz" -C "$dir"
+        echo "$dir/python/bin" >> "$GITHUB_PATH"
+        echo "UV_PYTHON=$dir/python/bin/python3.14" >> "$GITHUB_ENV"
+        echo "UV_PYTHON_DOWNLOADS=never" >> "$GITHUB_ENV"
+    - name: Install from locks
+      shell: bash
+      run: |
+        required_npm=$(node -p "require('./apps/web/package.json').packageManager.split('@')[1]")
+        if [[ "$(npm -v)" != "$required_npm" ]]; then
+          npm install --global "npm@$required_npm"
+        fi
+        npm --prefix apps/web ci
+        (cd apps/api && uv sync --locked)
+        ./scripts/check-runtime.sh

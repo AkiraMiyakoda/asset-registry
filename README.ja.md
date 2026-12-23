@@ -108,3 +108,23 @@ contract=$(mktemp)
 ## ライセンス
 
 プロジェクト本体には [MIT License](LICENSE) が適用されます。第三者の依存ライブラリとテンプレートの表示は[第三者ライセンスの確認記録](docs/third-party-licenses.md)を参照してください。
+
+## 品質検査
+
+上記の固定ツールとロックファイルで依存を導入してから、ローカルと CI で共通のコマンドを実行します。
+
+```sh
+npm --prefix apps/web run check
+npm --prefix apps/web run test:coverage
+(cd apps/api && uv run --locked ruff check . && uv run --locked ruff format --check .)
+(cd apps/api && uv run --locked mypy app migrations scripts tests)
+(cd apps/api && uv run --locked pytest tests/unit --cov=app --cov-report=term-missing)
+./scripts/check-contract.sh
+./scripts/test-db.sh integration
+apps/web/node_modules/.bin/playwright install chromium
+./scripts/test-db.sh e2e
+./scripts/check-dependencies.sh
+./scripts/check-secrets.sh
+```
+
+Docker 検証スクリプトは隔離プロジェクトを作成し、終了時に回収します。準備確認の障害試験は `./scripts/test-db.sh fault` で実行します。[テスト戦略](docs/test-strategy.md)と [M1-04 検証記録](docs/m1-04-verification.md)を参照してください。

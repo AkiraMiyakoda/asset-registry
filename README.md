@@ -108,3 +108,23 @@ For an intentional contract change, inspect the diff, then run `cp "$contract" d
 ## License
 
 The project source is licensed under the [MIT License](LICENSE). [Third-party licenses](docs/third-party-licenses.md) are recorded separately.
+
+## Quality checks
+
+Install dependencies with the pinned toolchains and lockfiles above. Run the same checks locally and in CI.
+
+```sh
+npm --prefix apps/web run check
+npm --prefix apps/web run test:coverage
+(cd apps/api && uv run --locked ruff check . && uv run --locked ruff format --check .)
+(cd apps/api && uv run --locked mypy app migrations scripts tests)
+(cd apps/api && uv run --locked pytest tests/unit --cov=app --cov-report=term-missing)
+./scripts/check-contract.sh
+./scripts/test-db.sh integration
+apps/web/node_modules/.bin/playwright install chromium
+./scripts/test-db.sh e2e
+./scripts/check-dependencies.sh
+./scripts/check-secrets.sh
+```
+
+The Docker test script creates and cleans up isolated projects. Run `./scripts/test-db.sh fault` for readiness fault tests. See the [test strategy](docs/test-strategy.md) and [M1-04 verification record](docs/m1-04-verification.md).

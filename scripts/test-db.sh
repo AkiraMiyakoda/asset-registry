@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+root=$PWD
+mode="${1:?usage: test-db.sh integration|fault|e2e}"
+case "$mode" in integration|fault|e2e) ;; *) exit 2 ;; esac
+
+scratch=$(mktemp -d)
+export TEST_COMPOSE_PROJECT="asset-m104-$(printf %s "${scratch##*.}" | tr "[:upper:]" "[:lower:]")"
+export POSTGRES_DB=asset_registry_test
+export MIGRATION_STATEMENT_TIMEOUT_MS=300000 MIGRATION_LOCK_TIMEOUT_MS=5000
+for field in ADMIN APP MIGRATION; do
+  name="POSTGRES_${field}_PASSWORD"
+  export "$name=$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
+  if [[ "${GITHUB_ACTIONS:-}" == true ]]; then printf '::add-mask::%s\n' "${!name}"; fi
+done
+
+compose() {
+  docker compose --env-file /dev/null -p "$TEST_COMPOSE_PROJECT" -f "$root/compose.yaml" -f "$root/tests/compose.test.yaml" "$@"
+}
+cleanup() {
+  local status=$?
+  trap - EXIT
+  compose unpause db >/dev/null 2>&1 || true
+  if ! compose down --volumes --timeout 10; then
+    status=1
+  fi
+  local report="$root/test-results/$mode.xml"
+  if [[ -f "$report" && "$mode" != e2e ]]; then
+    python3 - "$report" <<'PYTHON' || status=1
+import os
+import sys
+from pathlib import Path
+
+report = Path(sys.argv[1])
+content = report.read_text(encoding="utf-8")
+for role in ("ADMIN", "APP", "MIGRATION"):
+    content = content.replace(os.environ[f"POSTGRES_{role}_PASSWORD"], "[redacted]")
+report.write_text(content, encoding="utf-8")
+PYTHON
+  fi
+  rm -f "$scratch"/{app,migration}
+  rmdir "$scratch"
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+umask 077
+printf '%s' "$POSTGRES_APP_PASSWORD" > "$scratch/app"
+printf '%s' "$POSTGRES_MIGRATION_PASSWORD" > "$scratch/migration"
+
+services=(api)
+if [[ "$mode" == e2e ]]; then services=(web); fi
+compose config --quiet
+compose up --build --wait --wait-timeout 120 "${services[@]}"
+export TEST_DB_PORT=$(compose port db 5432 | awk -F: '{print $NF}')
+export TEST_API_URL="http://$(compose port api 8000)"
+export TEST_DB_APP_FILE="$scratch/app" TEST_DB_MIGRATION_FILE="$scratch/migration"
+if [[ "$mode" == e2e ]]; then
+  export TEST_WEB_URL="http://$(compose port web 5173)"
+  npm --prefix apps/web run test:e2e
+else
+  cd apps/api
+  uv run --locked pytest "tests/$mode" -q -rA --tb=short --junitxml="../../test-results/$mode.xml"
+fi

@@ -84,7 +84,9 @@ def create_database_engine(
     connect_args = {"connect_timeout": 2, "options": options}
     if readiness:
         connect_args["application_name"] = "asset_registry_readiness"
-        return create_engine(url, connect_args=connect_args, poolclass=NullPool, hide_parameters=True)
+        return create_engine(
+            url, connect_args=connect_args, poolclass=NullPool, hide_parameters=True
+        )
     return create_engine(
         url, connect_args=connect_args, pool_pre_ping=True, pool_timeout=2, hide_parameters=True
     )

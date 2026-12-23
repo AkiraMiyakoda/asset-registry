@@ -1,10 +1,10 @@
 from alembic import context
 
 from app.persistence.database import (
+    VERSION_SCHEMA,
     Base,
     DatabaseSettings,
     MigrationTimeouts,
-    VERSION_SCHEMA,
     create_database_engine,
 )
 
