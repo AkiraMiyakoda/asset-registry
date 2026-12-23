@@ -399,3 +399,159 @@ def test_disabled_and_expired_session_behavior(auth_environment):
             """)
             )
         assert login(client).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "http://127.0.0.1:0",
+        "http://127.0.0.1:65536",
+        "http://127.0.0.1:bad",
+        "http://127.0.0.1:",
+        ORIGIN + "?",
+        ORIGIN + "#",
+        ORIGIN + "/",
+        "http://name@127.0.0.1:5173",
+        "ftp://127.0.0.1:5173",
+        "null",
+    ],
+)
+def test_all_auth_writes_reject_bad_origin(auth_environment, bad):
+    with TestClient(create_app(), base_url=ORIGIN) as client:
+        for route, body in [
+            ("login", {"email": EMAIL, "password": OLD}),
+            ("logout", {}),
+            ("change-password", {"current_password": OLD, "new_password": NEW}),
+        ]:
+            result = client.post(f"/api/v1/auth/{route}", json=body, headers={"Origin": bad})
+            assert result.status_code == 403
+            assert result.json()["code"] == "ORIGIN_REJECTED"
+
+
+@pytest.mark.parametrize("blocked", [(2,), (0, 2), (0, 1, 2)])
+def test_retry_after_tracks_latest_active_window(auth_environment, blocked):
+    from app.auth.security import keyed
+    from app.auth.service import GLOBAL_KEY
+
+    engine, migrator = auth_environment
+    config = AuthSettings.from_environment()
+    assert config is not None
+    service = AuthService(engine, config)
+    peer, account = b"192.0.2.17", b"test@example.com"
+    axes = [
+        ("global", GLOBAL_KEY, 300, 10),
+        ("login_source", keyed(config.limit_key, "login_source", peer), 100, 40),
+        ("login_account", keyed(config.limit_key, "login_account", account), 10, 90),
+    ]
+
+    def set_windows(omit=None):
+        with migrator.begin() as conn:
+            for n, (scope, key, cap, window) in enumerate(axes):
+                conn.execute(
+                    text("""
+                    INSERT INTO asset_registry.login_limits VALUES
+                    (:scope, :key, now()-interval '1 second', :attempts,
+                     now()+ make_interval(secs => :seconds))
+                    ON CONFLICT (scope,subject_key) DO UPDATE SET attempts=excluded.attempts,
+                      expires_at=excluded.expires_at, window_start=excluded.window_start
+                """),
+                    {
+                        "scope": scope,
+                        "key": key,
+                        "attempts": cap if n in blocked else 0,
+                        "seconds": 0 if n == omit else window,
+                    },
+                )
+
+    set_windows()
+    with pytest.raises(Denied) as err:
+        service._reserve("login", account, peer, uuid4())
+    assert err.value.status == 429 and err.value.retry in {89, 90}
+    if len(blocked) == 3:
+        set_windows(omit=2)
+        with pytest.raises(Denied) as err:
+            service._reserve("login", account, peer, uuid4())
+        assert err.value.retry in {39, 40}
+
+
+def test_container_auth_errors_have_safe_correlated_logs(compose, api, auth_environment):
+    import json
+
+    prefix = "/api/v1/auth"
+    headers = {"Origin": ORIGIN}
+    responses = [
+        api.get(prefix + "/me"),
+        api.post(
+            prefix + "/login", json={"email": EMAIL, "password": OLD}, headers={"Origin": "null"}
+        ),
+        api.post(
+            prefix + "/login",
+            content=b'{"bad":"\xff"}',
+            headers={**headers, "Content-Type": "application/json"},
+        ),
+        api.post(
+            prefix + "/login",
+            content=b'{"email":',
+            headers={**headers, "Content-Type": "application/json"},
+        ),
+        login(api),
+    ]
+    assert [r.status_code for r in responses] == [401, 403, 422, 422, 200]
+    for result in responses[2:4]:
+        assert set(result.json()) == {"code", "message", "request_id"}
+        assert result.json()["code"] == "VALIDATION_ERROR"
+        assert result.headers["cache-control"] == "no-store"
+        assert result.headers["x-request-id"] == result.json()["request_id"]
+
+    _, migrator = auth_environment
+    with migrator.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE asset_registry.login_limits SET attempts=300, expires_at=now()+interval '30 seconds' WHERE scope='global'"
+            )
+        )
+    api.cookies.clear()
+    limited = login(api)
+    assert limited.status_code == 429
+    responses.append(limited)
+    # A real lock timeout exercises the container's 503 mapping without
+    # restarting PostgreSQL and changing its dynamically assigned host port.
+    with migrator.begin() as conn:
+        conn.execute(
+            text("SELECT scope FROM asset_registry.login_limits WHERE scope='global' FOR UPDATE")
+        ).one()
+        unavailable = login(api)
+        assert unavailable.status_code == 503
+        responses.append(unavailable)
+
+    log = compose("logs", "--no-color", "api")
+    records = {}
+    for line in log.splitlines():
+        if '{"event": "auth_request"' in line:
+            entry = json.loads(line[line.index('{"event":') :])
+            records[entry["request_id"]] = entry
+    for result in responses:
+        entry = records[result.headers["x-request-id"]]
+        assert entry["status"] == result.status_code and entry["elapsed_ms"] >= 0
+        assert set(entry) == {"event", "request_id", "method", "route", "status", "elapsed_ms"}
+    if OLD in log or EMAIL in log or "Set-Cookie" in log or "X" * 43 in log:
+        pytest.fail("Sensitive value found in the API log", pytrace=False)
+
+
+def test_origin_duplicate_and_referer_fallback(auth_environment):
+    with TestClient(create_app(), base_url=ORIGIN, client=("127.0.0.1", 10000)) as client:
+        for route, body in [
+            ("login", {"email": EMAIL, "password": OLD}),
+            ("logout", {}),
+            ("change-password", {"current_password": OLD, "new_password": NEW}),
+        ]:
+            url = f"/api/v1/auth/{route}"
+            for field in ("Origin", "Referer"):
+                result = client.post(url, json=body, headers=[(field, ORIGIN), (field, ORIGIN)])
+                assert result.status_code == 403
+        result = client.post(
+            "/api/v1/auth/login",
+            json={"email": EMAIL, "password": OLD},
+            headers={"Referer": ORIGIN + "/login?continue=1"},
+        )
+        assert result.status_code == 200

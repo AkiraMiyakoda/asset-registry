@@ -16,7 +16,7 @@ for field in ADMIN APP MIGRATION; do
 done
 
 compose_files=(-f "$root/compose.yaml" -f "$root/tests/compose.test.yaml")
-if [[ "$mode" == e2e ]]; then
+if [[ "$mode" != fault ]]; then
   export TEST_AUTH_KEY_DIR="$scratch"
   for key in limit csrf audit; do
     python3 -c 'import secrets, sys; sys.stdout.buffer.write(secrets.token_bytes(32))' > "$scratch/$key"
@@ -40,31 +40,23 @@ cleanup() {
   if ! compose down --volumes --rmi local --timeout 10; then
     status=1
   fi
-  local report="$root/test-results/$mode.xml"
-  if [[ -f "$report" && "$mode" != e2e ]]; then
-    python3 - "$report" <<'PYTHON' || status=1
-import os
-import sys
-from pathlib import Path
-
-report = Path(sys.argv[1])
-content = report.read_text(encoding="utf-8")
-for role in ("ADMIN", "APP", "MIGRATION"):
-    content = content.replace(os.environ[f"POSTGRES_{role}_PASSWORD"], "[redacted]")
-report.write_text(content, encoding="utf-8")
-PYTHON
+  if [[ -f "$scratch/report.xml" ]]; then
+    python3 "$root/scripts/safe-test-report.py" "$scratch/report.xml" "$report" || {
+      if [[ "$status" -eq 0 ]]; then status=1; fi
+    }
   fi
-  if [[ "$mode" == e2e && -f "$root/apps/web/test-results/e2e.xml" ]]; then
-    if grep -Fq -- "${TEST_AUTH_PASSWORD:-nonexistent-auth-fixture}" "$root/apps/web/test-results/e2e.xml"; then
-      rm -f "$root/apps/web/test-results/e2e.xml"
-      printf '%s\n' 'Credential found in E2E artifact; artifact removed.' >&2
-      status=1
-    fi
+  if [[ "$mode" == coverage && -f "$scratch/coverage.xml" ]]; then
+    mkdir -p "$root/test-results"
+    cp "$scratch/coverage.xml" "$root/test-results/api-coverage.xml"
   fi
-  rm -f "$scratch"/{app,migration,limit,csrf,audit}
-  rmdir "$scratch"
+  rm -rf -- "$scratch"
   exit "$status"
 }
+report="$root/test-results/$mode.xml"
+if [[ "$mode" == e2e ]]; then report="$root/apps/web/test-results/e2e.xml"; fi
+rm -f "$report"
+if [[ "$mode" == coverage ]]; then rm -f "$root/test-results/api-coverage.xml"; fi
+export TEST_PRIVATE_OUTPUT="$scratch"
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
@@ -88,19 +80,19 @@ if [[ "$mode" != fault ]]; then
 fi
 export TEST_DB_APP_FILE="$scratch/app" TEST_DB_MIGRATION_FILE="$scratch/migration"
 if [[ "$mode" == e2e ]]; then
-  export TEST_AUTH_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
-  if [[ "${GITHUB_ACTIONS:-}" == true ]]; then printf '::add-mask::%s\n' "$TEST_AUTH_PASSWORD"; fi
-  (cd apps/api && uv run --locked python -m tests.seed_e2e)
-  setsid npm --prefix apps/web run test:e2e -- "${@:2}" &
+  setsid npm --prefix apps/web run test:e2e -- "${@:2}" > "$scratch/raw.log" 2>&1 &
 elif [[ "$mode" == coverage ]]; then
   cd apps/api
-  setsid uv run --locked pytest tests/unit tests/integration --cov=app --cov-report=term-missing --cov-report=xml:../../test-results/api-coverage.xml --junitxml=../../test-results/coverage.xml -q --tb=short &
+  setsid uv run --locked pytest tests/unit tests/integration --cov=app --cov-report=term-missing --cov-report=xml:"$scratch/coverage.xml" --junitxml="$scratch/report.xml" --basetemp="$scratch/pytest" -q --tb=no > "$scratch/raw.log" 2>&1 &
 else
   cd apps/api
-  setsid uv run --locked pytest "tests/$mode" -q -rA --tb=short --junitxml="../../test-results/$mode.xml" &
+  setsid uv run --locked pytest "tests/$mode" -q --tb=no --basetemp="$scratch/pytest" --junitxml="$scratch/report.xml" > "$scratch/raw.log" 2>&1 &
 fi
 test_pid=$!
 status=0
 wait "$test_pid" || status=$?
 test_pid=
+if [[ "$status" -ne 0 ]]; then
+  printf '%s\n' 'Test process failed; credential-bearing diagnostics were suppressed.' >&2
+fi
 exit "$status"

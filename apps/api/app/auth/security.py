@@ -2,6 +2,7 @@ import base64
 import hashlib
 import hmac
 import ipaddress
+import re
 import secrets
 import threading
 import unicodedata
@@ -74,7 +75,9 @@ def digest(value: str) -> bytes:
 
 
 def origin(value: str, *, referer: bool = False) -> tuple[str, str, int]:
-    if any(c.isspace() for c in value) or "," in value:
+    if any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in value) or any(
+        c in value for c in ",\\"
+    ):
         raise ValueError("Invalid origin")
     parsed = urlsplit(value)
     if (
@@ -82,10 +85,17 @@ def origin(value: str, *, referer: bool = False) -> tuple[str, str, int]:
         or not parsed.hostname
         or parsed.username is not None
         or parsed.password is not None
-        or (not referer and (parsed.path or parsed.query or parsed.fragment))
+        or not re.fullmatch(r"(?:\[[0-9a-fA-F:.]+\]|[0-9a-zA-Z.-]+)(?::[0-9]+)?", parsed.netloc)
+        or (not referer and (parsed.path or "?" in value or "#" in value))
+        or (referer and "#" in value)
     ):
         raise ValueError("Invalid origin")
-    return parsed.scheme, parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80)
+    port = parsed.port
+    if port == 0:
+        raise ValueError("Invalid port")
+    if port is None:
+        port = 443 if parsed.scheme == "https" else 80
+    return parsed.scheme, parsed.hostname, port
 
 
 @dataclass(frozen=True)

@@ -1,3 +1,4 @@
+import json
 import logging
 import re
 import time
@@ -16,7 +17,7 @@ from app.auth.security import Busy, normalize_email, origin, peer_key
 from app.auth.service import AuthService, Denied
 
 PREFIX = "/api/v1/auth"
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("uvicorn.error")
 router = APIRouter(prefix=PREFIX)
 
 
@@ -106,10 +107,6 @@ async def auth_boundary(request: Request, call_next):
     request.state.request_id = uuid4()
     started = time.monotonic()
     try:
-        if request.method == "POST":
-            types = request.headers.getlist("content-type")
-            if len(types) != 1 or types[0].partition(";")[0].strip().lower() != "application/json":
-                raise Denied(415, "UNSUPPORTED_MEDIA_TYPE")
         response = await call_next(request)
     except Denied as error:
         response = error_response(request, error)
@@ -119,15 +116,25 @@ async def auth_boundary(request: Request, call_next):
         response = error_response(request, Denied(500, "INTERNAL_ERROR"))
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Request-ID"] = str(request.state.request_id)
+    log_request(request, response, started)
+    return response
+
+
+def log_request(request: Request, response: Response, started: float) -> None:
     route = request.scope.get("route")
     logger.info(
-        "auth request_id=%s route=%s status=%s elapsed_ms=%d",
-        request.state.request_id,
-        getattr(route, "path", PREFIX),
-        response.status_code,
-        (time.monotonic() - started) * 1000,
+        "%s",
+        json.dumps(
+            {
+                "event": "auth_request",
+                "request_id": str(request.state.request_id),
+                "method": request.method if request.method in {"GET", "POST"} else "OTHER",
+                "route": getattr(route, "path", PREFIX),
+                "status": response.status_code,
+                "elapsed_ms": round((time.monotonic() - started) * 1000, 3),
+            }
+        ),
     )
-    return response
 
 
 class LimitAuthBody:
@@ -142,6 +149,19 @@ class LimitAuthBody:
         ):
             await self.app(scope, receive, send)
             return
+        started = time.monotonic()
+        request = Request(scope)
+
+        async def reject(code: int, reason: str) -> None:
+            request.state.request_id = uuid4()
+            response = error_response(request, Denied(code, reason))
+            log_request(request, response, started)
+            await response(scope, receive, send)
+
+        types = request.headers.getlist("content-type")
+        if len(types) != 1 or types[0].partition(";")[0].strip().lower() != "application/json":
+            await reject(415, "UNSUPPORTED_MEDIA_TYPE")
+            return
         body = bytearray()
         more = True
         while more:
@@ -150,12 +170,16 @@ class LimitAuthBody:
                 return
             chunk = message.get("body", b"")
             if len(chunk) > 8192 - len(body):
-                request = Request(scope)
-                request.state.request_id = uuid4()
-                await error_response(request, Denied(422, "VALIDATION_ERROR"))(scope, receive, send)
+                await reject(422, "VALIDATION_ERROR")
                 return
             body.extend(chunk)
             more = message.get("more_body", False)
+
+        try:
+            json.loads(body.decode("utf-8"))
+        except UnicodeDecodeError, json.JSONDecodeError, RecursionError:
+            await reject(422, "VALIDATION_ERROR")
+            return
 
         async def replay():
             nonlocal more

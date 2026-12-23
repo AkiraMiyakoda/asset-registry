@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { components } from '../../api/generated/schema';
 import { api } from '../../api/client';
@@ -6,118 +6,233 @@ import { api } from '../../api/client';
 type Identity = components['schemas']['Identity'];
 type State = 'checking' | 'signed-out' | 'signed-in' | 'unavailable';
 
+type Snapshot = { identity: Identity; csrf: string };
+const lockName = 'asset-registry-auth';
+const timeoutMs = 8000;
+
+function retryTime(value: string | null): string | undefined {
+  if (!value || !/^\d{1,8}$/.test(value)) return;
+  const seconds = Number(value);
+  if (seconds < 1 || seconds > 900) return;
+  return new Date(Date.now() + seconds * 1000).toLocaleTimeString('ja-JP');
+}
+
+async function snapshot(signal: AbortSignal): Promise<Snapshot | undefined> {
+  const user = await api.GET('/api/v1/auth/me', { signal, cache: 'no-store' });
+  if (user.response.status === 401) return;
+  if (!user.data) throw new Error('Authentication unavailable');
+  const csrf = await api.GET('/api/v1/auth/csrf', {
+    signal,
+    cache: 'no-store',
+  });
+  if (csrf.response.status === 401) return;
+  if (!csrf.data) throw new Error('Authentication unavailable');
+  const confirmed = await api.GET('/api/v1/auth/me', {
+    signal,
+    cache: 'no-store',
+  });
+  if (
+    !confirmed.data ||
+    confirmed.data.user.id !== user.data.user.id ||
+    confirmed.data.expires_at !== user.data.expires_at
+  ) {
+    throw new Error('Authentication changed');
+  }
+  return { identity: confirmed.data, csrf: csrf.data.csrf_token };
+}
+
 export function AuthPanel() {
   const [state, setState] = useState<State>('checking');
   const [identity, setIdentity] = useState<Identity>();
   const [message, setMessage] = useState('');
-  const [refresh, retry] = useState(0);
   const [pending, setPending] = useState(false);
-  const submitting = useRef(false);
+  const current = useRef<Snapshot | undefined>(undefined);
+  const work = useRef<AbortController | undefined>(undefined);
+  const writing = useRef(false);
+  const channel = useRef<BroadcastChannel | undefined>(undefined);
   const alert = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    setState('checking');
-    void api
-      .GET('/api/v1/auth/me', { signal: controller.signal, cache: 'no-store' })
-      .then(({ data, response }) => {
-        if (controller.signal.aborted) return;
-        if (data) {
-          setIdentity(data);
-          setState('signed-in');
-        } else {
-          setIdentity(undefined);
-          setState(response.status === 401 ? 'signed-out' : 'unavailable');
+  const show = useCallback((view?: Snapshot) => {
+    current.current = view;
+    setIdentity(view?.identity);
+    setState(view ? 'signed-in' : 'signed-out');
+  }, []);
+
+  const run = useCallback(
+    async (
+      operation: (signal: AbortSignal, live: () => boolean) => Promise<void>,
+      write = false,
+    ) => {
+      work.current?.abort();
+      const controller = new AbortController();
+      work.current = controller;
+      const live = () =>
+        work.current === controller && !controller.signal.aborted;
+      const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+      writing.current = write;
+      setPending(write);
+      try {
+        if (!navigator.locks)
+          throw new Error('Authentication coordination unavailable');
+        await navigator.locks.request(
+          lockName,
+          { signal: controller.signal },
+          () => operation(controller.signal, live),
+        );
+      } catch {
+        if (work.current !== controller) return;
+        show();
+        setState('unavailable');
+        if (write) channel.current?.postMessage('changed');
+        setMessage(
+          write
+            ? '処理結果を確認できませんでした。状態を再確認してください。'
+            : '認証に接続できません。状態を再確認してください。',
+        );
+      } finally {
+        window.clearTimeout(timer);
+        if (work.current === controller) {
+          work.current = undefined;
+          writing.current = false;
+          setPending(false);
         }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setState('unavailable');
-      });
-    return () => controller.abort();
+      }
+    },
+    [show],
+  );
+
+  const refresh = useCallback(() => {
+    show();
+    setState('checking');
+    void run(async (signal, live) => {
+      const view = await snapshot(signal);
+      if (live()) show(view);
+    });
+  }, [run, show]);
+
+  useEffect(() => {
+    const bus =
+      typeof BroadcastChannel === 'function'
+        ? new BroadcastChannel(lockName)
+        : undefined;
+    channel.current = bus;
+    const onResume = () => {
+      if (!document.hidden && !writing.current) refresh();
+    };
+    const onChange = (event: MessageEvent) => {
+      if (event.data === 'changed') refresh();
+    };
+    bus?.addEventListener('message', onChange);
+    window.addEventListener('focus', onResume);
+    document.addEventListener('visibilitychange', onResume);
+    refresh();
+    return () => {
+      window.removeEventListener('focus', onResume);
+      document.removeEventListener('visibilitychange', onResume);
+      bus?.close();
+      channel.current = undefined;
+      const controller = work.current;
+      work.current = undefined;
+      controller?.abort();
+    };
   }, [refresh]);
 
   useEffect(() => {
     if (message) alert.current?.focus();
   }, [message]);
 
-  async function act(operation: () => Promise<void>) {
-    if (submitting.current) return;
-    submitting.current = true;
-    setMessage('');
-    setPending(true);
-    try {
-      await operation();
-    } catch {
-      setMessage('通信に失敗しました。状態を確認して再試行してください。');
-    } finally {
-      setPending(false);
-      submitting.current = false;
-    }
+  function showError(status: number, headers: Headers, fallback: string) {
+    const when =
+      status === 429 ? retryTime(headers.get('Retry-After')) : undefined;
+    setMessage(when ? `再試行できる時刻は ${when} です。` : fallback);
   }
 
   function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (writing.current) return;
     const form = event.currentTarget;
     const values = new FormData(form);
-    void act(async () => {
-      const password = String(values.get('password') ?? '');
-      if (
-        Array.from(password).length < 12 ||
-        Array.from(password).length > 128
-      ) {
-        setMessage('パスワードは12〜128文字で入力してください。');
-        return;
-      }
-      const { data, error, response } = await api.POST('/api/v1/auth/login', {
+    const password = String(values.get('password') ?? '');
+    if ([...password].length < 12 || [...password].length > 128) {
+      setMessage('パスワードは12〜128文字で入力してください。');
+      return;
+    }
+    form.reset();
+    setMessage('');
+    void run(async (signal, live) => {
+      if (!live()) return;
+      const { data, response } = await api.POST('/api/v1/auth/login', {
+        signal,
         body: { email: String(values.get('email') ?? ''), password },
       });
-      if (data) {
-        form.reset();
-        setIdentity(data);
-        setState('signed-in');
-      } else if (response.status === 409) {
-        retry((value) => value + 1);
+      if (!live()) return;
+      if (data || response.status === 409) {
+        if (data) channel.current?.postMessage('changed');
+        const view = await snapshot(signal);
+        if (live()) show(view);
       } else {
-        setMessage(error?.message ?? 'ログインできませんでした。');
+        showError(
+          response.status,
+          response.headers,
+          'ログインできませんでした。入力を確認してください。',
+        );
       }
-    });
-  }
-
-  function endSession(messageText: string) {
-    setIdentity(undefined);
-    setState('signed-out');
-    setMessage(messageText);
+    }, true);
   }
 
   function protectedAction(
     path: '/api/v1/auth/logout' | '/api/v1/auth/change-password',
     password?: { current_password: string; new_password: string },
   ) {
-    void act(async () => {
-      const csrf = await api.GET('/api/v1/auth/csrf', { cache: 'no-store' });
-      if (!csrf.data) {
-        if (csrf.response.status === 401)
-          endSession('再ログインしてください。');
-        else setMessage('認証状態を確認できませんでした。');
+    const displayed = current.current;
+    if (writing.current || !displayed) return;
+    setMessage('');
+    void run(async (signal, live) => {
+      const view = await snapshot(signal);
+      if (!live()) return;
+      if (
+        !view ||
+        view.identity.user.id !== displayed.identity.user.id ||
+        view.csrf !== displayed.csrf
+      ) {
+        show();
+        setState('unavailable');
+        setMessage('認証状態が変更されました。状態を再確認してください。');
         return;
       }
-      const headers = { 'X-CSRF-Token': csrf.data.csrf_token };
+      // Use the token bound to the displayed session. A cookie change after
+      // validation still fails the server's session-specific token check.
+      const headers = { 'X-CSRF-Token': displayed.csrf };
       const result =
         path === '/api/v1/auth/change-password' && password
-          ? await api.POST(path, { headers, body: password })
-          : await api.POST('/api/v1/auth/logout', { headers, body: {} });
-      if (result.response.status === 204) {
-        endSession(
-          path === '/api/v1/auth/logout'
+          ? await api.POST(path, { signal, headers, body: password })
+          : await api.POST('/api/v1/auth/logout', {
+              signal,
+              headers,
+              body: {},
+            });
+      if (!live()) return;
+      if (
+        result.response.status === 204 ||
+        result.response.status === 401 ||
+        result.response.status === 403
+      ) {
+        show();
+        channel.current?.postMessage('changed');
+        setMessage(
+          result.response.status === 204 && path === '/api/v1/auth/logout'
             ? 'ログアウトしました。'
             : '再ログインしてください。',
         );
-      } else if (result.response.status === 401) {
-        endSession('再ログインしてください。');
+        if (result.response.status === 403) setState('unavailable');
       } else {
-        setMessage(result.error?.message ?? '処理に失敗しました。');
+        showError(
+          result.response.status,
+          result.response.headers,
+          '処理に失敗しました。入力を確認してください。',
+        );
       }
-    });
+    }, true);
   }
 
   function changePassword(event: FormEvent<HTMLFormElement>) {
@@ -134,6 +249,7 @@ export function AuthPanel() {
       setMessage('パスワードは12〜128文字とし、確認欄と一致させてください。');
       return;
     }
+    event.currentTarget.reset();
     protectedAction('/api/v1/auth/change-password', {
       current_password: current,
       new_password: next,
@@ -150,8 +266,7 @@ export function AuthPanel() {
       {state === 'checking' && <p>認証状態を確認しています。</p>}
       {state === 'unavailable' && (
         <p>
-          認証に接続できません。{' '}
-          <button onClick={() => retry((v) => v + 1)}>再試行</button>
+          認証に接続できません。 <button onClick={refresh}>再試行</button>
         </p>
       )}
       {state === 'signed-out' && (
@@ -178,6 +293,15 @@ export function AuthPanel() {
           <h2>アカウント</h2>
           <p>
             {identity.user.display_name} ({identity.user.role})
+          </p>
+          <p>メールアドレス {identity.user.email}</p>
+          <p>
+            セッション有効期限{' '}
+            <time dateTime={identity.expires_at}>
+              {new Date(identity.expires_at).toLocaleString('ja-JP', {
+                timeZone: 'Asia/Tokyo',
+              })}
+            </time>
           </p>
           <button
             disabled={pending}

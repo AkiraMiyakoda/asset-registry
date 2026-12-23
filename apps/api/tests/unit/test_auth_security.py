@@ -86,3 +86,30 @@ def test_bootstrap_cli_confirms_password_before_db_use(monkeypatch):
     monkeypatch.setattr(bootstrap_admin, "create_database_engine", make_engine)
     assert bootstrap_admin.main() == 1
     make_engine.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "http://127.0.0.1:0",
+        "http://127.0.0.1:bad",
+        "http://[::1]extra:5173",
+        "http://127.0.0.1:5173?",
+        "http://127.0.0.1:5173#",
+        "http://name@127.0.0.1:5173",
+        "http://127.0.0.1:5173/",
+        "ftp://127.0.0.1:5173",
+        "null",
+    ],
+)
+def test_invalid_origin_configuration_precedes_key_loading(monkeypatch, value):
+    monkeypatch.setenv("AUTH_MODE", "local")
+    monkeypatch.setenv("AUTH_ORIGIN", value)
+    with pytest.raises(ValueError, match="(Invalid|Port)"):
+        AuthSettings.from_environment()
+
+
+def test_referer_can_include_path_and_query():
+    from app.auth.security import origin
+
+    assert origin("https://example.com/page?k=v", referer=True) == ("https", "example.com", 443)

@@ -4,7 +4,19 @@ export default defineConfig({
   testDir: './e2e',
   fullyParallel: false,
   workers: 1,
-  reporter: [['list'], ['junit', { outputFile: 'test-results/e2e.xml' }]],
+  outputDir: process.env.TEST_PRIVATE_OUTPUT
+    ? `${process.env.TEST_PRIVATE_OUTPUT}/playwright`
+    : 'test-results/playwright',
+  reporter: [
+    [
+      'junit',
+      {
+        outputFile: process.env.TEST_PRIVATE_OUTPUT
+          ? `${process.env.TEST_PRIVATE_OUTPUT}/report.xml`
+          : 'test-results/e2e.xml',
+      },
+    ],
+  ],
   use: {
     ...devices['Desktop Chrome'],
     browserName: 'chromium',

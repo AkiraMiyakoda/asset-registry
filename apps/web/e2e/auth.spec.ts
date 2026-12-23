@@ -1,5 +1,14 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './fixture';
 import type { Page } from '@playwright/test';
+
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
 
 async function signIn(page: Page, password: string) {
   await page.goto('/');
@@ -21,8 +30,9 @@ test('reloads a session, invalidates both devices on password change and logs ou
   page,
   browser,
   baseURL,
+  users,
 }) => {
-  const password = process.env.TEST_AUTH_PASSWORD;
+  const password = users.password;
   if (!password || !baseURL) throw new Error('Run the isolated E2E script');
   const changed = password + '-changed';
   const other = await browser.newContext({ baseURL });
@@ -48,3 +58,82 @@ test('reloads a session, invalidates both devices on password change and logs ou
     await other.close();
   }
 });
+
+test('other tab logout clears the old identity and password inputs', async ({
+  page,
+  context,
+  users,
+}) => {
+  const other = await context.newPage();
+  await signIn(page, users.password);
+  await other.goto('/');
+  await expect(
+    other.getByRole('heading', { name: 'アカウント' }),
+  ).toBeVisible();
+  await page.getByLabel('現在のパスワード').fill(users.password);
+  await other.getByRole('button', { name: 'ログアウト' }).click();
+  await expect(page.getByRole('heading', { name: 'ログイン' })).toBeVisible();
+  await expect(page.getByLabel('パスワード', { exact: true })).toBeEmpty();
+});
+
+for (const operation of ['ログアウト', '変更する'] as const) {
+  test(`rejects the old ${operation} after a session switch during its preparation`, async ({
+    page,
+    context,
+    users,
+    baseURL,
+  }) => {
+    if (!baseURL) throw new Error('Missing test origin');
+    const other = await context.newPage();
+    await signIn(page, users.password);
+    const probe = deferred();
+    const release = deferred();
+    await page.route(
+      '**/api/v1/auth/me',
+      async (route) => {
+        probe.resolve();
+        await release.promise;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    if (operation === '変更する') {
+      await page.getByLabel('現在のパスワード').fill(users.password);
+      await page
+        .getByLabel('新しいパスワード', { exact: true })
+        .fill(users.password + '-new');
+      await page
+        .getByLabel('新しいパスワードの確認')
+        .fill(users.password + '-new');
+    }
+    const click = page
+      .getByRole('button', { name: operation, exact: true })
+      .click();
+    try {
+      await probe.promise;
+      const csrf = await other.request.get('/api/v1/auth/csrf');
+      const credential: { csrf_token: string } = await csrf.json();
+      const logout = await other.request.post('/api/v1/auth/logout', {
+        data: {},
+        headers: { Origin: baseURL, 'X-CSRF-Token': credential.csrf_token },
+      });
+      expect(logout.status()).toBe(204);
+      const login = await other.request.post('/api/v1/auth/login', {
+        data: { email: 'other@example.com', password: users.other },
+        headers: { Origin: baseURL },
+      });
+      expect(login.status()).toBe(200);
+    } finally {
+      release.resolve();
+    }
+    await click;
+    await expect(page.getByRole('alert')).toContainText(
+      '認証状態が変更されました',
+    );
+    await expect(page.getByRole('heading', { name: 'アカウント' })).toHaveCount(
+      0,
+    );
+    await other.goto('/');
+    await expect(other.getByText('別の検証利用者 (MEMBER)')).toBeVisible();
+  });
+}

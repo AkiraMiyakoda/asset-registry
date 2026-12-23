@@ -86,15 +86,26 @@ class AuthService:
                 {"key": GLOBAL_KEY},
             ).one()
             timestamp = now(conn)
-            for scope, key, maximum, lifetime in fields:
-                params = {"scope": scope, "key": key}
-                row = conn.execute(
+            windows = [
+                conn.execute(
                     text("""
                     SELECT attempts, expires_at FROM asset_registry.login_limits
                     WHERE scope=:scope AND subject_key=:key
-                """),
-                    params,
+                    """),
+                    {"scope": scope, "key": key},
                 ).one_or_none()
+                for scope, key, _, _ in fields
+            ]
+            blocked_until = max(
+                (
+                    row.expires_at
+                    for row, (_, _, maximum, _) in zip(windows, fields, strict=True)
+                    if row is not None and row.expires_at > timestamp and row.attempts >= maximum
+                ),
+                default=None,
+            )
+            for (scope, key, maximum, lifetime), row in zip(fields, windows, strict=True):
+                params = {"scope": scope, "key": key}
                 if row is None:
                     # Bounded reclamation before rejecting new keys. The global row stays fixed.
                     conn.execute(
@@ -149,6 +160,8 @@ class AuthService:
                             "expiry": timestamp + timedelta(seconds=lifetime),
                         },
                     )
+            if blocked_until is not None:
+                retry = max(retry, math.ceil((blocked_until - timestamp).total_seconds()))
         if retry:
             raise Denied(429, "RATE_LIMITED", retry=retry)
 
