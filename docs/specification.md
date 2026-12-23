@@ -306,7 +306,7 @@
 ```text
 asset-registry/
 ├── README.md
-├── README.ja.md
+├── README.en.md
 ├── AGENTS.md
 ├── CONTRIBUTING.md
 ├── SECURITY.md
@@ -336,7 +336,7 @@ asset-registry/
 └── Makefile
 ```
 
-README は英語を既定とし、日本語版から相互参照する。仕様書・開発記録は当面日本語を正本とする。英語訳を追加する際は内容・バージョンの対応を明記する。
+README は日本語版（`README.md`）を既定の正本とし、英語版（`README.en.md`）と相互参照する。仕様書・開発記録は当面日本語を正本とする。英語訳を追加する際は内容・バージョンの対応を明記する。
 
 ## 11. 受入基準およびテスト
 

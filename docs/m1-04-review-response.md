@@ -48,7 +48,7 @@ Web・APIの整形、Lint、型検査、Webビルド、OpenAPIと生成型の照
 
 Ubuntu 26.04.1 LTS x86_64、Docker Engine 29.10.2、Compose 5.8.1、PostgreSQL 18.7、Node.js 24.24.0、npm 11.21.3、CPython 3.14.11、uv 0.13.9、Vitest 5.1.2、pytest 9.2.0、Playwright 1.66.1、Chromium Headless Shell 161.0.8219.4、Gitleaks 8.30.1。
 
-隔離クローンで [README の品質検査](../README.ja.md#品質検査)と `./scripts/check-runtime.sh` を実行。整形・Lint・型検査・Web ビルド・契約と生成型の照合が成功した。npm・pip-audit は検出0件（Linux の Python 61件、スキップ0件）。Windows 条件の colorama・tzdata は対象外。
+隔離クローンで [README の品質検査](../README.md#品質検査)と `./scripts/check-runtime.sh` を実行。整形・Lint・型検査・Web ビルド・契約と生成型の照合が成功した。npm・pip-audit は検出0件（Linux の Python 61件、スキップ0件）。Windows 条件の colorama・tzdata は対象外。
 
 - 標準39件成功。Web 単体9件、行88.00%（22/25、閾値70%）。API 単体21件、行89.50%（162/181、閾値80%）。Starlette の TestClient で httpx を使用することへの非推奨警告が1件。実子プロセスの実行は単体カバレッジに合算しない。
 - 実 HTTP サーバー経由で PostgreSQL 統合4件と Chromium E2E 2件が成功。追加の `./scripts/test-db.sh e2e --repeat-each=2` は4件成功。
