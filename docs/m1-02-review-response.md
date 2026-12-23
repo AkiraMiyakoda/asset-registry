@@ -18,7 +18,7 @@
 ## Medium — CPython の新規導入
 
 - **指摘と原因** — uv 0.13.9 の当該 Linux 用配布カタログから 3.14.11 を取得できず、空の管理ディレクトリで `uv python install 3.14.11` が `No download found` になる。
-- **対応** — [日本語 README](../README.ja.md) と [英語 README](../README.md) に、[Astral の配布アーカイブ](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215)からの導入と、実行ファイル・仮想環境それぞれのバージョン確認を記載した。
+- **対応** — [日本語 README](../README.md) と [英語 README](../README.en.md) に、[Astral の配布アーカイブ](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215)からの導入と、実行ファイル・仮想環境それぞれのバージョン確認を記載した。
 - **検証結果** — 新規一時ディレクトリに `curl -fsSL` で取得し、`sha256sum -c` と `tar -xzf` を実行した。展開した実行ファイルと、`uv sync --locked` 後の `uv run --locked python --version` はともに 3.14.11 を表示した。
 - **残存する制約** — 代替手順は Linux x86_64（glibc）で検証した。他の OS・CPU の配布物は未検証。固定バージョンの変更はない。
 

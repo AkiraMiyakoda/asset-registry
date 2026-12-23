@@ -1,16 +1,16 @@
 # Asset Registry
 
-[日本語](README.ja.md)
+[English](README.en.md)
 
-Asset Registry is a portfolio project for building a web app and REST API to track equipment, loans, and returns at a fictional small company. It demonstrates AI-assisted software development from requirements and design through testing, review, release, and operations. A human maintainer owns the final decisions.
+Asset Registry は、架空の小規模企業で備品の管理と貸出・返却を行う Web アプリケーションと REST API を題材にしたポートフォリオです。要求分析、設計、テスト、レビュー、リリース、運用を通じて、AI を活用したソフトウェア開発の進め方を示します。最終判断は人間の管理者が担います。
 
-**M1-04 (code quality, automated tests and CI)** is complete. The web page shows the API connection status. Authentication, asset and loan management, and the public demo are planned for later milestones. [Independent review and maintainer approval](docs/m1-04-review-response.md#第2回独立レビューと最終承認)
+**M1-04（品質管理・自動テスト・CI）** は完了しました。Web 画面で API の接続状態を表示します。認証、資産・貸出管理、公開デモは後続のマイルストーンで扱います。[独立レビューと管理者の最終承認](docs/m1-04-review-response.md#第2回独立レビューと最終承認)
 
-The web app uses TypeScript, React, and Vite. The API uses Python and FastAPI. The approved design uses PostgreSQL for storage and Docker Compose for the full local environment.
+Web は TypeScript・React・Vite、API は Python・FastAPI を使用します。採択済みの設計では、データベースに PostgreSQL、開発環境全体の構成に Docker Compose を使用します。
 
-## Run with Docker Compose
+## Docker Compose で起動
 
-The local stack consists of Vite, FastAPI, PostgreSQL 18, and a one-time Alembic migration job. Generate three local passwords in an ignored `.env` using the [database setup guide](docs/database-development.md), then run:
+ローカル構成は Vite、FastAPI、PostgreSQL 18、一回実行の Alembic 移行ジョブです。[DB 開発手順](docs/database-development.md)に沿って追跡対象外の `.env` に3種類のローカルパスワードを用意してから、次を実行します。
 
 ```sh
 docker compose config --quiet
@@ -19,15 +19,15 @@ docker compose ps --all
 docker compose stop
 ```
 
-The web app binds to loopback on port 5173 by default. Set `WEB_PORT` in `.env` if that port is in use. The PostgreSQL volume persists after stopping the stack. The guide covers DB roles, readiness, migrations, and recovery.
+Web は既定でループバックの 5173 ポートに公開します。ポートが競合する場合は `.env` で `WEB_PORT` を変更してください。停止後も PostgreSQL のボリュームは保持されます。DB ロール、準備状態、移行、復旧は開発手順を参照してください。
 
-## Local development without containers
+## コンテナを使わないローカル開発
 
-These commands run the web app and API independently for frontend work. Without database settings, `/healthz` stays available and `/readyz` reports unavailable.
+Web と API を単独で起動する手順です。DB 設定がない場合も `/healthz` は利用でき、`/readyz` は準備未完了を返します。
 
-Use Node.js **24.24.0**, npm **11.21.3**, CPython **3.14.11**, and uv **0.13.9**. The repository pins Node.js in `.node-version` and Python in `apps/api/.python-version`.
+Node.js **24.24.0**、npm **11.21.3**、CPython **3.14.11**、uv **0.13.9** を使用します。Node.js は `.node-version`、Python は `apps/api/.python-version` で固定しています。
 
-Before running `npm ci`, select Node.js 24.24.0 in your version manager or prepend the extracted release's `bin` directory to PATH. Replace the path below with the actual location.
+`.node-version` は必要なバージョンを示すファイルです。`npm ci` の前に、使用する端末でバージョン管理ツールから Node.js 24.24.0 を選ぶか、展開した Node.js 24.24.0 の `bin` を PATH の先頭に追加します。パスは実際の展開先に置き換えてください。
 
 ```sh
 export PATH="/path/to/node-v24.24.0/bin:$PATH"
@@ -35,11 +35,11 @@ node --version  # v24.24.0
 npm --version   # 11.21.3
 ```
 
-If npm reports `EBADENGINE`, compare its `Actual` versions with the values above. Select the same versions in each terminal used to run web commands.
+`EBADENGINE` が出た場合は、エラーの `Actual` と上のバージョンを照合します。Web を別の端末で起動する場合は、その端末でも同じバージョンを選択します。
 
-### Install Python
+### Python の導入
 
-Check that `uv --version` reports 0.13.9, then try `uv python install 3.14.11`. That release of uv can report `No download found` when its catalog lacks the requested build. On Linux x86_64 with glibc, you can download and extract the [Astral release archive](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215).
+`uv --version` で 0.13.9 を確認し、`uv python install 3.14.11` を試します。この uv の配布カタログに対象ビルドがない場合は `No download found` になります。Linux x86_64（glibc）では、[Astral の配布アーカイブ](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215)を取得して展開できます。
 
 ```sh
 python_dir=$(mktemp -d)
@@ -50,16 +50,16 @@ printf '%s  %s\n' a4077fcbc4043af06bde0e6739bacc660dcbacb52d39d0f69287031f6113d0
 export PATH="$python_dir/python/bin:$PATH"
 ```
 
-For other operating systems or CPU architectures, use a matching archive from that release or [Python.org's 3.14.11 release](https://www.python.org/downloads/release/python-31411/). Check the executable with `--version` and add it to PATH, or run `uv sync --locked --python /path/to/python3.14` from `apps/api`. After installing dependencies, verify that `(cd apps/api && uv run --locked python --version)` reports `Python 3.14.11`.
+他の OS・CPU では同リリースの対応アーカイブか、[Python 公式の 3.14.11](https://www.python.org/downloads/release/python-31411/) を使います。実行ファイルで `--version` を確認して PATH に追加するか、`apps/api` で `uv sync --locked --python /path/to/python3.14` と指定してください。依存の導入後は `(cd apps/api && uv run --locked python --version)` が `Python 3.14.11` を表示することを確認します。
 
-Install from the lockfiles from the repository root.
+リポジトリのルートから、ロックファイルを使って依存関係をインストールします。
 
 ```sh
 npm --prefix apps/web ci
 (cd apps/api && uv sync --locked)
 ```
 
-Start the API and web development servers from the repository root in separate terminals.
+リポジトリのルートから、API と Web の開発サーバーを別々の端末で起動します。
 
 ```sh
 (cd apps/api && uv run --locked uvicorn app.main:app --host 127.0.0.1 --port 8000)
@@ -69,7 +69,7 @@ Start the API and web development servers from the repository root in separate t
 npm --prefix apps/web run dev
 ```
 
-Open [the web app](http://127.0.0.1:5173/). The page displays a loading state followed by a connection result in Japanese. Stop the API and reload the page to see the connection error. Vite forwards the browser's same-origin `/healthz` request to the API.
+[Web 画面](http://127.0.0.1:5173/)を開くと、接続中の表示に続いて API の接続結果が表示されます。API を停止して画面を再読み込みすると通信失敗を確認できます。ブラウザからの同一オリジンの `/healthz` リクエストは Vite が API に転送します。
 
 ```sh
 curl -fsS http://127.0.0.1:8000/healthz
@@ -78,13 +78,13 @@ npm --prefix apps/web run typecheck
 npm --prefix apps/web run build
 ```
 
-The health response is `{"status":"ok"}`. Run `npm --prefix apps/web run check` to run both type checking and the build. The build writes to `apps/web/dist/`. To serve the build outside Vite development, route `/healthz` to the API at the same origin.
+ヘルスチェックの応答は `{"status":"ok"}` です。型検査とビルドをまとめて実行するには `npm --prefix apps/web run check` を使います。成果物の出力先は `apps/web/dist/` です。Vite の開発サーバー以外で配信する場合は、同一オリジンの `/healthz` を API に転送します。
 
-The API starts with its OpenAPI JSON endpoint enabled. Set `ASSET_REGISTRY_OPENAPI_ENABLED=false` in the API process environment to disable it. [The example file](apps/api/.env.example) documents the setting.
+API 起動時は OpenAPI JSON を取得できます。無効にするには、API プロセスの環境変数に `ASSET_REGISTRY_OPENAPI_ENABLED=false` を設定します。設定は[環境変数の例](apps/api/.env.example)を参照してください。
 
-### OpenAPI contract
+### OpenAPI 契約
 
-To compare the [canonical contract](docs/openapi.json) with the implementation, run the following from the repository root. The server can be stopped. The generator sorts JSON keys, and `diff` prints nothing when the files agree.
+[正本](docs/openapi.json)を実装と比較するには、リポジトリのルートで次を実行します。サーバーの起動は不要です。キーをソートした JSON を出力し、差分がなければ `diff` は何も表示しません。
 
 ```sh
 contract=$(mktemp)
@@ -92,26 +92,26 @@ contract=$(mktemp)
   diff -u docs/openapi.json "$contract"
 ```
 
-For an intentional contract change, inspect the diff, then run `cp "$contract" docs/openapi.json` to update the contract and review it with the implementation.
+意図した契約変更の場合は差分を確認し、`cp "$contract" docs/openapi.json` で正本を更新して実装とともにレビューします。
 
-## Project documents
+## プロジェクト文書
 
-- [System specification (Japanese)](docs/specification.md)
-- [Development plan (Japanese)](docs/development-plan.md)
-- [Contribution guide (Japanese)](CONTRIBUTING.md)
-- [AI development policy (Japanese)](docs/ai-development-policy.md)
-- [Test strategy (Japanese)](docs/test-strategy.md)
-- [Architecture](docs/architecture.md)
-- [Architecture decision records](docs/adr/README.md)
-- [M1-03 review and verification limits](docs/m1-03-review-response.md#未検証事項の引き継ぎ)
+- [システム仕様書](docs/specification.md)
+- [開発計画](docs/development-plan.md)
+- [貢献規約](CONTRIBUTING.md)
+- [AI 開発方針](docs/ai-development-policy.md)
+- [テスト戦略](docs/test-strategy.md)
+- [アーキテクチャ](docs/architecture.md)
+- [設計判断記録（ADR）](docs/adr/README.md)
+- [M1-03 のレビューと未検証事項](docs/m1-03-review-response.md#未検証事項の引き継ぎ)
 
-## License
+## ライセンス
 
-The project source is licensed under the [MIT License](LICENSE). [Third-party licenses](docs/third-party-licenses.md) are recorded separately.
+プロジェクト本体には [MIT License](LICENSE) が適用されます。第三者の依存ライブラリとテンプレートの表示は[第三者ライセンスの確認記録](docs/third-party-licenses.md)を参照してください。
 
-## Quality checks
+## 品質検査
 
-Install dependencies with the pinned toolchains and lockfiles above. Run the same checks locally and in CI.
+上記の固定ツールとロックファイルで依存を導入してから、ローカルと CI で共通のコマンドを実行します。
 
 ```sh
 npm --prefix apps/web run check
@@ -127,4 +127,4 @@ apps/web/node_modules/.bin/playwright install chromium
 ./scripts/check-secrets.sh
 ```
 
-The Docker test script creates and cleans up isolated projects. Run `./scripts/test-db.sh fault` for readiness fault tests. See the [test strategy](docs/test-strategy.md) and [M1-04 verification record](docs/m1-04-verification.md).
+Docker 検証スクリプトは隔離プロジェクトを作成し、終了時に回収します。準備確認の障害試験は `./scripts/test-db.sh fault` で実行します。[テスト戦略](docs/test-strategy.md)と [M1-04 検証記録](docs/m1-04-verification.md)を参照してください。
