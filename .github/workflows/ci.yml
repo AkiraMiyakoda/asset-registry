@@ -43,12 +43,14 @@ jobs:
           uv run --locked ruff check .
           uv run --locked ruff format --check .
           uv run --locked mypy app migrations scripts tests
-          uv run --locked pytest tests/unit --cov=app --cov-report=term-missing --cov-report=xml:../../test-results/api-coverage.xml --junitxml=../../test-results/api-unit.xml
+      - run: ./scripts/test-db.sh coverage
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: api-results
-          path: 'test-results/api-*.xml'
+          path: |
+            test-results/api-coverage.xml
+            test-results/coverage.xml
           retention-days: 7
   contract:
     name: API contract
@@ -91,7 +93,7 @@ jobs:
         if: always()
         with:
           name: e2e-results
-          path: apps/web/test-results/
+          path: apps/web/test-results/e2e.xml
           retention-days: 7
   audit:
     name: Dependency audit

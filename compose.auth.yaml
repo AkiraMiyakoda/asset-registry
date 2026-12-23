@@ -1,0 +1,17 @@
+# Optional authentication configuration. Keep the key directory private.
+services:
+  api:
+    environment:
+      AUTH_MODE: ${AUTH_MODE:?choose local or production}
+      AUTH_ORIGIN: ${AUTH_ORIGIN:?set the public origin}
+      AUTH_LIMIT_KEY_FILE: /run/secrets/auth_limit_key
+      AUTH_CSRF_KEY_FILE: /run/secrets/auth_csrf_key
+      AUTH_AUDIT_KEY_FILE: /run/secrets/auth_audit_key
+    secrets: [auth_limit_key, auth_csrf_key, auth_audit_key]
+secrets:
+  auth_limit_key:
+    file: ${AUTH_KEY_DIR:?provide the private key directory}/limit
+  auth_csrf_key:
+    file: ${AUTH_KEY_DIR:?provide the private key directory}/csrf
+  auth_audit_key:
+    file: ${AUTH_KEY_DIR:?provide the private key directory}/audit

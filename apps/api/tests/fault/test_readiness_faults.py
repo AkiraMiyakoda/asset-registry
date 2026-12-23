@@ -8,10 +8,10 @@ from types import SimpleNamespace
 import httpx
 import psycopg
 import pytest
-from conftest import eventually
 
 from app.main import create_app
 from app.persistence.readiness import ReadinessProbe
+from tests.conftest import eventually
 
 
 @pytest.fixture

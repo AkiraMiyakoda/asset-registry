@@ -1,0 +1,342 @@
+import logging
+import math
+import secrets
+from datetime import timedelta
+from uuid import UUID, uuid4
+
+from pwdlib.exceptions import UnknownHashError
+from sqlalchemy import Connection, Engine, func, insert, text
+
+from app.auth.security import HASH, AuthSettings, HashSlots, digest, keyed
+from app.auth.tables import audit_logs
+
+GLOBAL_KEY = bytes(32)
+MAX_LIMIT_ROWS = 20_000
+
+
+class Denied(Exception):
+    def __init__(self, status: int, code: str, *, retry: int | None = None):
+        self.status = status
+        self.code = code
+        self.retry = retry
+
+
+def now(connection: Connection):
+    return connection.scalar(text("SELECT clock_timestamp()"))
+
+
+def audit(
+    connection: Connection, action: str, request_id: UUID, actor=None, target=None, details=None
+):
+    # inline() disables implicit RETURNING for the INSERT-only role.
+    connection.execute(
+        insert(audit_logs)
+        .inline()
+        .values(
+            id=uuid4(),
+            actor_id=actor,
+            action="auth." + action,
+            target_type="user" if target is not None else "unknown",
+            target_id=target,
+            details=details or {},
+            request_id=request_id,
+            occurred_at=func.clock_timestamp(),
+        )
+    )
+
+
+class AuthService:
+    def __init__(self, engine: Engine, config: AuthSettings):
+        self.engine = engine
+        self.config = config
+        self.hashes = HashSlots()
+
+    def _verify(self, password: str, encoded: str) -> bool:
+        try:
+            return HASH.verify(password, encoded)
+        except ValueError, UnknownHashError:
+            logging.getLogger(__name__).error("Invalid stored credential encoding")
+            HASH.verify(password, self.hashes.dummy)
+            return False
+
+    def _reserve(self, operation: str, account: bytes, peer: bytes, request_id: UUID) -> None:
+        fields = [
+            ("global", GLOBAL_KEY, 300, 60),
+            (
+                operation + "_source",
+                keyed(self.config.limit_key, operation + "_source", peer),
+                100 if operation == "login" else 60,
+                300,
+            ),
+            (
+                operation + "_account",
+                keyed(self.config.limit_key, operation + "_account", account),
+                10 if operation == "login" else 5,
+                900,
+            ),
+        ]
+        retry = 0
+        with self.engine.begin() as conn:
+            conn.execute(text("SET LOCAL lock_timeout = '750ms'"))
+            # This pre-existing row serializes new-key admission and all window reservations.
+            conn.execute(
+                text(
+                    "SELECT scope FROM asset_registry.login_limits WHERE scope='global' AND subject_key=:key FOR UPDATE"
+                ),
+                {"key": GLOBAL_KEY},
+            ).one()
+            timestamp = now(conn)
+            read_window = text("""
+                SELECT attempts, expires_at FROM asset_registry.login_limits
+                WHERE scope=:scope AND subject_key=:key
+            """)
+            windows = [
+                conn.execute(read_window, {"scope": scope, "key": key}).one_or_none()
+                for scope, key, _, _ in fields
+            ]
+            blocked_until = max(
+                (
+                    row.expires_at
+                    for row, (_, _, maximum, _) in zip(windows, fields, strict=True)
+                    if row is not None and row.expires_at > timestamp and row.attempts >= maximum
+                ),
+                default=None,
+            )
+            for scope, key, maximum, lifetime in fields:
+                params = {"scope": scope, "key": key}
+                # Earlier reservations may have reclaimed this expired row.
+                row = conn.execute(read_window, params).one_or_none()
+                if row is None:
+                    # Bounded reclamation before rejecting new keys. The global row stays fixed.
+                    conn.execute(
+                        text("""
+                        DELETE FROM asset_registry.login_limits WHERE (scope, subject_key) IN (
+                          SELECT scope, subject_key FROM asset_registry.login_limits
+                          WHERE scope <> 'global' AND expires_at <= :now
+                          ORDER BY expires_at LIMIT 500)
+                    """),
+                        {"now": timestamp},
+                    )
+                    count = conn.scalar(
+                        text(
+                            "SELECT count(*) FROM asset_registry.login_limits WHERE scope <> 'global'"
+                        )
+                    )
+                    assert count is not None
+                    if count >= MAX_LIMIT_ROWS:
+                        retry = 1
+                        break
+                if row is not None and row.expires_at > timestamp:
+                    if row.attempts >= maximum:
+                        retry = max(1, math.ceil((row.expires_at - timestamp).total_seconds()))
+                        if row.attempts == maximum:
+                            conn.execute(
+                                text("""
+                                UPDATE asset_registry.login_limits SET attempts=attempts+1
+                                WHERE scope=:scope AND subject_key=:key
+                            """),
+                                params,
+                            )
+                            if operation == "login":
+                                audit(conn, "login_limited", request_id)
+                        break
+                    conn.execute(
+                        text("""
+                        UPDATE asset_registry.login_limits SET attempts=attempts+1
+                        WHERE scope=:scope AND subject_key=:key
+                    """),
+                        params,
+                    )
+                else:
+                    conn.execute(
+                        text("""
+                        INSERT INTO asset_registry.login_limits VALUES (:scope,:key,:now,1,:expiry)
+                        ON CONFLICT (scope,subject_key) DO UPDATE
+                        SET window_start=excluded.window_start, attempts=1, expires_at=excluded.expires_at
+                    """),
+                        {
+                            **params,
+                            "now": timestamp,
+                            "expiry": timestamp + timedelta(seconds=lifetime),
+                        },
+                    )
+            if blocked_until is not None:
+                retry = max(retry, math.ceil((blocked_until - timestamp).total_seconds()))
+        if retry:
+            raise Denied(429, "RATE_LIMITED", retry=retry)
+
+    def _find_session(self, conn: Connection, token: str | None, *, lock=False):
+        if token is None:
+            return None
+        # Lock the user first. Validate again after waiting for an earlier mutation.
+        params = {"digest": digest(token)}
+        if lock:
+            conn.execute(
+                text("""
+                SELECT u.id FROM asset_registry.sessions s JOIN asset_registry.users u ON u.id=s.user_id
+                WHERE s.token_digest=:digest FOR UPDATE OF u
+            """),
+                params,
+            ).one_or_none()
+        return (
+            conn.execute(
+                text("""
+            SELECT u.id, u.email, u.display_name, u.role, u.is_active, u.auth_version, u.password_hash,
+                   s.id AS session_id, s.expires_at
+            FROM asset_registry.sessions s JOIN asset_registry.users u ON u.id=s.user_id
+            WHERE s.token_digest=:digest AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp()
+              AND u.is_active AND u.auth_version=s.auth_version
+        """),
+                params,
+            )
+            .mappings()
+            .one_or_none()
+        )
+
+    def require(self, conn: Connection, token: str | None, csrf: str | None = None, *, write=False):
+        user = self._find_session(conn, token, lock=write)
+        if user is None:
+            raise Denied(401, "UNAUTHENTICATED")
+        if write:
+            import hmac
+
+            expected = self.config.csrf(user["session_id"].bytes)
+            if csrf is None or not csrf.isascii() or not hmac.compare_digest(expected, csrf):
+                raise Denied(403, "CSRF_INVALID")
+        return user
+
+    def login(self, email: str, password: str, peer: bytes, request_id: UUID, token: str | None):
+        with self.engine.connect() as conn:
+            if self._find_session(conn, token) is not None:
+                raise Denied(409, "ALREADY_AUTHENTICATED")
+        self._reserve("login", email.encode(), peer, request_id)
+        with self.engine.connect() as conn:
+            snapshot = (
+                conn.execute(
+                    text("SELECT * FROM asset_registry.users WHERE email=:email"), {"email": email}
+                )
+                .mappings()
+                .one_or_none()
+            )
+        match = self.hashes.run(
+            self._verify, password, snapshot["password_hash"] if snapshot else self.hashes.dummy
+        )
+        result = None
+        with self.engine.begin() as conn:
+            current = (
+                conn.execute(
+                    text("""
+                SELECT * FROM asset_registry.users WHERE email=:email FOR UPDATE
+            """),
+                    {"email": email},
+                )
+                .mappings()
+                .one_or_none()
+                if snapshot is not None
+                else None
+            )
+            if (
+                match
+                and current
+                and snapshot
+                and current["is_active"]
+                and all(
+                    current[field] == snapshot[field]
+                    for field in ("id", "auth_version", "password_hash")
+                )
+            ):
+                secret = secrets.token_urlsafe(32)
+                started = now(conn)
+                expires = started + timedelta(hours=12)
+                conn.execute(
+                    text("""
+                    INSERT INTO asset_registry.sessions
+                    (id,user_id,token_digest,auth_version,created_at,expires_at)
+                    VALUES (:id,:user,:digest,:version,:started,:expiry)
+                """),
+                    {
+                        "id": uuid4(),
+                        "user": current["id"],
+                        "digest": digest(secret),
+                        "version": current["auth_version"],
+                        "started": started,
+                        "expiry": expires,
+                    },
+                )
+                audit(conn, "login_succeeded", request_id, current["id"], current["id"])
+                result = (current, expires, secret)
+            else:
+                audit(
+                    conn,
+                    "login_failed",
+                    request_id,
+                    details={
+                        "subject": keyed(
+                            self.config.audit_key, "login_account", email.encode()
+                        ).hex(),
+                        "peer": keyed(self.config.audit_key, "login_source", peer).hex(),
+                    },
+                )
+        if result is None:
+            raise Denied(401, "INVALID_CREDENTIALS")
+        return result
+
+    def logout(self, token: str | None, csrf: str | None, request_id: UUID):
+        with self.engine.begin() as conn:
+            user = self.require(conn, token, csrf, write=True)
+            conn.execute(
+                text(
+                    "UPDATE asset_registry.sessions SET revoked_at=clock_timestamp() WHERE id=:id"
+                ),
+                {"id": user["session_id"]},
+            )
+            audit(conn, "logout", request_id, user["id"], user["id"])
+
+    def change_password(
+        self,
+        token: str | None,
+        csrf: str | None,
+        current: str,
+        new: str,
+        peer: bytes,
+        request_id: UUID,
+    ) -> None:
+        with self.engine.begin() as conn:
+            snapshot = self.require(conn, token, csrf, write=True)
+        self._reserve("change", snapshot["id"].bytes, peer, request_id)
+
+        def compute():
+            if not self._verify(current, snapshot["password_hash"]):
+                return None, "CURRENT_PASSWORD_INVALID"
+            if current == new:
+                return None, "PASSWORD_UNCHANGED"
+            return HASH.hash(new), None
+
+        new_hash, error = self.hashes.run(compute)
+        with self.engine.begin() as conn:
+            user = self.require(conn, token, csrf, write=True)
+            if any(
+                user[field] != snapshot[field]
+                for field in ("id", "auth_version", "password_hash", "session_id")
+            ):
+                raise Denied(401, "UNAUTHENTICATED")
+            if error:
+                audit(conn, "password_change_failed", request_id, user["id"], user["id"])
+            else:
+                conn.execute(
+                    text("""
+                    UPDATE asset_registry.users SET password_hash=:hash, auth_version=auth_version+1,
+                      updated_at=clock_timestamp() WHERE id=:id
+                """),
+                    {"hash": new_hash, "id": user["id"]},
+                )
+                conn.execute(
+                    text("""
+                    UPDATE asset_registry.sessions SET revoked_at=clock_timestamp()
+                    WHERE user_id=:id AND revoked_at IS NULL
+                """),
+                    {"id": user["id"]},
+                )
+                audit(conn, "password_changed", request_id, user["id"], user["id"])
+        if error:
+            raise Denied(422, error)

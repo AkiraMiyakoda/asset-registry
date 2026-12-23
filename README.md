@@ -128,3 +128,7 @@ apps/web/node_modules/.bin/playwright install chromium
 ```
 
 Docker 検証スクリプトは隔離プロジェクトを作成し、終了時に回収します。準備確認の障害試験は `./scripts/test-db.sh fault` で実行します。[テスト戦略](docs/test-strategy.md)と [M1-04 検証記録](docs/m1-04-verification.md)を参照してください。
+
+### 認証を試す
+
+M1-05 の認証は [DB 開発手順](docs/database-development.md#認証を有効にする) に沿って、有効化と初期管理者作成を行ってから利用できます。ログイン、ログアウト、本人によるパスワード変更が対象です。資産等の業務機能は後続で扱います。

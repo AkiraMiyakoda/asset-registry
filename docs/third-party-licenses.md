@@ -359,3 +359,15 @@ SOFTWARE.
 
 - GitHub Actions の checkout、setup-node、setup-uv、upload-artifact と [Gitleaks](https://github.com/gitleaks/gitleaks/blob/v8.30.1/LICENSE) は MIT。
 - Playwright の実行時に対応する Chromium 配布物を取得する。ブラウザの実行ファイルはリポジトリに含めない。
+
+## M1-05 の PyPI 追加依存
+
+| パッケージ | 解決版 | ライセンス表示 |
+| --- | --- | --- |
+| [argon2-cffi](https://pypi.org/project/argon2-cffi/25.1.0/) | 25.1.0 | MIT |
+| [argon2-cffi-bindings](https://pypi.org/project/argon2-cffi-bindings/26.2.0/) | 26.2.0 | MIT |
+| [cffi](https://pypi.org/project/cffi/2.1.1/) | 2.1.1 | MIT-0 |
+| [dnspython](https://pypi.org/project/dnspython/2.9.2/) | 2.9.2 | ISC |
+| [email-validator](https://pypi.org/project/email-validator/2.4.0/) | 2.4.0 | Unlicense |
+| [pwdlib](https://pypi.org/project/pwdlib/0.4.2/) | 0.4.2 | MIT |
+| [pycparser](https://pypi.org/project/pycparser/3.12/) | 3.12 | BSD-3-Clause |

@@ -44,6 +44,8 @@ test('shows the failure when the isolated API stops', async ({ page }) => {
         'compose.yaml',
         '-f',
         'tests/compose.test.yaml',
+        '-f',
+        'tests/compose.auth-test.yaml',
         ...args,
       ],
       { cwd: root, timeout: 25_000 },
