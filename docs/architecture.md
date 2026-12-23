@@ -1,6 +1,6 @@
 # Asset Registry アーキテクチャ
 
-**状態 ADR-0001〜0011 採択済み、M1-03 完了**。根拠は承認済みの[仕様書 v0.1.0](specification.md)。図は全体設計を示す。Compose による起動と DB 管理は [DB 開発手順](database-development.md) を参照する。
+**状態 ADR-0001〜0011 採択済み、M1-04 完了**。根拠は承認済みの[仕様書 v0.1.0](specification.md)。図は全体設計を示す。Compose による起動と DB 管理は [DB 開発手順](database-development.md) を参照する。
 
 ## システム構成
 
@@ -125,4 +125,4 @@ ADR-0001〜0011 は採択済み。[採択済み ADR の一覧](adr/README.md#採
 - ログイン制限の値と初回パスワード変更、公開デモでの `/readyz` の取扱い、ユーザー再有効化の契約は関連実装前に承認する。本体ライセンス、デモのホスティング・費用・運用条件は [開発計画](development-plan.md) の判断時期に従う。
 - M1-01 の証跡は Codex による公式資料・公開パッケージメタデータの調査、比較案、文書整備。人間の承認は各 ADR と[開発計画](development-plan.md)に記録した。
 
-- **M1-04 品質基盤** — OpenAPI 正本から Web 型を生成する。CI の `API contract` は FastAPI の正規化出力を正本と、再生成した TypeScript 型を追跡済みの型と照合する。Web と API の単体・実 PostgreSQL・Chromium は [テスト戦略](test-strategy.md) に従う。
+- **[M1-04 完了](m1-04-review-response.md#第2回独立レビューと最終承認)** — OpenAPI 正本から Web 型を生成する。CI の `API contract` は FastAPI の正規化出力を正本と、再生成した TypeScript 型を追跡済みの型と照合する。Web と API の単体・実 PostgreSQL・Chromium は [テスト戦略](test-strategy.md) に従う。

@@ -4,7 +4,7 @@
 
 Asset Registry is a portfolio project for building a web app and REST API to track equipment, loans, and returns at a fictional small company. It demonstrates AI-assisted software development from requirements and design through testing, review, release, and operations. A human maintainer owns the final decisions.
 
-**M1-03 (database and container foundation)** is complete. The web page shows the API connection status. Authentication, asset and loan management, CI, and the public demo are planned for later milestones. [Independent review and maintainer approval](docs/m1-03-review-response.md)
+**M1-04 (code quality, automated tests and CI)** is complete. The web page shows the API connection status. Authentication, asset and loan management, and the public demo are planned for later milestones. [Independent review and maintainer approval](docs/m1-04-review-response.md#第2回独立レビューと最終承認)
 
 The web app uses TypeScript, React, and Vite. The API uses Python and FastAPI. The approved design uses PostgreSQL for storage and Docker Compose for the full local environment.
 

@@ -1,5 +1,9 @@
 # M1-04 実装・検証記録
 
+**2026-12-24 完了**。[第2回独立レビューと最終承認](m1-04-review-response.md#第2回独立レビューと最終承認)に独立検証の結果と未検証事項を記録した。
+
+## 初回レビュー前の記録
+
 2026-12-24、管理者が依存候補、CI、カバレッジ閾値、成果物7日間保存、Issue・作業ブランチ・ドラフトPR、GitHub上の非公開脆弱性報告を承認した。[Issue #1](https://github.com/AkiraMiyakoda/asset-registry/issues/1)
 
 Web・APIの品質検査とテスト、OpenAPI・生成型の再現照合、実PostgreSQLとChromium、依存・秘密情報の検査を追加した。既存の主要ランタイム・依存の固定バージョンを維持した。[第三者ライセンス確認記録](third-party-licenses.md)に追加依存を記録した。GitHub Private Vulnerability Reporting の読み戻しは `enabled: true` で、報告リンクを [SECURITY.md](../SECURITY.md) に記載した。
