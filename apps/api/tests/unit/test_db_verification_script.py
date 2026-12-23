@@ -1,4 +1,5 @@
 import os
+import secrets
 import shutil
 import signal
 import subprocess
@@ -11,14 +12,32 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[4]
 PASS = '<testsuite><testcase name="private-fixture" time="1"/></testsuite>'
-GOOD_COVERAGE = '<coverage lines-covered="80" lines-valid="100"/>'
+
+
+def coverage_xml(covered=80, total=100, rate="0.8"):
+    root = ElementTree.Element(
+        "coverage", {"lines-covered": str(covered), "lines-valid": str(total), "line-rate": rate}
+    )
+    classes = ElementTree.SubElement(root, "packages")
+    classes = ElementTree.SubElement(classes, "package")
+    classes = ElementTree.SubElement(classes, "classes")
+    item = ElementTree.SubElement(classes, "class", filename="example.py")
+    lines = ElementTree.SubElement(item, "lines")
+    for number in range(1, total + 1):
+        ElementTree.SubElement(lines, "line", number=str(number), hits=str(int(number <= covered)))
+    return ElementTree.tostring(root, encoding="unicode")
+
+
+GOOD_COVERAGE = coverage_xml()
 
 
 @pytest.fixture
 def harness(tmp_path):
     scripts = tmp_path / "scripts"
     scripts.mkdir()
-    (tmp_path / "apps/api").mkdir(parents=True)
+    source = tmp_path / "apps/api/app"
+    source.mkdir(parents=True)
+    (source / "example.py").write_text("x = 0\n" * 100)
     for name in ("test-db.sh", "safe-test-report.py"):
         shutil.copy(ROOT / "scripts" / name, scripts / name)
     bin_dir = tmp_path / "bin"
@@ -79,7 +98,8 @@ sys.exit(int(os.environ.get('TEST_EXIT', '0')))
         ("<testsuite><testcase><skipped/></testcase></testsuite>", GOOD_COVERAGE, 0, 1),
         (PASS, None, 0, 1),
         (PASS, "<coverage", 0, 1),
-        (PASS, '<coverage lines-covered="79" lines-valid="100"/>', 0, 1),
+        (PASS, "", 0, 1),
+        (PASS, coverage_xml(79, rate="0.79"), 0, 1),
         (PASS, GOOD_COVERAGE, 17, 17),
         (None, None, 17, 17),
     ],
@@ -134,3 +154,98 @@ def test_sigterm_preserves_status_and_cleans_up(harness):
         if proc.poll() is None:
             proc.kill()
             proc.communicate()
+
+
+def publish_report(root, kind, data):
+    destination = root / "public.xml"
+    source = root / "raw.xml"
+    ElementTree.ElementTree(data).write(source)
+    result = subprocess.run(
+        [sys.executable, root / "scripts/safe-test-report.py", kind, source, destination],
+        capture_output=True,
+        timeout=10,
+    )
+    return result, destination
+
+
+@pytest.mark.parametrize("key", ["tests", "failures", "errors", "skipped"])
+@pytest.mark.parametrize("aggregate", ["root", "suite"])
+def test_junit_checks_declared_totals(harness, key, aggregate):
+    root, _, _ = harness
+    report = ElementTree.fromstring(
+        '<testsuites tests="2" failures="0" errors="0" skipped="1">'
+        '<testsuite tests="1"><testcase/></testsuite>'
+        '<testsuite tests="1" skipped="1"><testcase><skipped/></testcase></testsuite>'
+        "</testsuites>"
+    )
+    result, destination = publish_report(root, "junit", report)
+    assert result.returncode == 0
+    assert len(ElementTree.parse(destination).getroot().findall("testcase")) == 2
+    destination.unlink()
+    target = report if aggregate == "root" else report[0]
+    target.set(key, "3" if key == "tests" else "2")
+    result, destination = publish_report(root, "junit", report)
+    assert result.returncode == 1
+    assert not destination.exists()
+
+
+@pytest.mark.parametrize("change", ["covered", "total", "rate", "duplicate-line", "duplicate-file"])
+def test_coverage_rejects_inconsistent_details(harness, change):
+    root, _, _ = harness
+    report = ElementTree.fromstring(GOOD_COVERAGE)
+    if change == "covered":
+        report.set("lines-covered", "81")
+    elif change == "total":
+        report.set("lines-valid", "99")
+    elif change == "rate":
+        report.set("line-rate", "0.81")
+    else:
+        parent = report.find(
+            "./packages/package/classes/class/lines"
+            if change == "duplicate-line"
+            else "./packages/package/classes"
+        )
+        assert parent is not None
+        parent.append(parent[0])
+    result, destination = publish_report(root, "coverage", report)
+    assert result.returncode == 1
+    assert not destination.exists()
+
+
+def test_coverage_publishes_only_validated_fields(harness):
+    root, _, _ = harness
+    marker = secrets.token_hex(20)
+    report = ElementTree.fromstring(coverage_xml(17, 21, "0.8095"))
+    ElementTree.SubElement(
+        ElementTree.SubElement(report, "sources"), "source"
+    ).text = f"/tmp/{marker}"
+    ElementTree.SubElement(report, "metadata", value=marker).text = marker
+    report.set("timestamp", marker)
+    item = report.find("./packages/package/classes/class")
+    assert item is not None
+    item.set("name", marker)
+    line = item.find("./lines/line")
+    assert line is not None
+    line.set("metadata", marker)
+    result, destination = publish_report(root, "coverage", report)
+    assert result.returncode == 0
+    assert marker.encode() not in result.stdout + result.stderr + destination.read_bytes()
+    published = ElementTree.parse(destination).getroot()
+    assert published.findtext("./sources/source") == "apps/api/app"
+    assert published.get("line-rate") == "0.8095"
+    assert len(published.findall("./packages/package/classes/class/lines/line")) == 21
+    assert published.find("metadata") is None
+
+
+@pytest.mark.parametrize("filename", ["/tmp/{}", "../{}.py", "other/{}.py", "./example.py"])
+def test_coverage_rejects_unapproved_filename(harness, filename):
+    root, _, _ = harness
+    marker = secrets.token_hex(20)
+    report = ElementTree.fromstring(GOOD_COVERAGE)
+    item = report.find("./packages/package/classes/class")
+    assert item is not None
+    item.set("filename", filename.format(marker))
+    result, destination = publish_report(root, "coverage", report)
+    assert result.returncode == 1
+    assert not destination.exists()
+    assert marker.encode() not in result.stdout + result.stderr
