@@ -72,8 +72,14 @@ export function AuthPanel() {
       writing.current = write;
       setPending(write);
       try {
-        if (!navigator.locks)
-          throw new Error('Authentication coordination unavailable');
+        if (!navigator.locks) {
+          show();
+          setState('unavailable');
+          setMessage(
+            'このブラウザー環境では認証に必要な Web Locks を利用できません。HTTPS またはローカル開発用の対応ブラウザーで開いてください。',
+          );
+          return;
+        }
         await navigator.locks.request(
           lockName,
           { signal: controller.signal },
@@ -106,7 +112,10 @@ export function AuthPanel() {
     setState('checking');
     void run(async (signal, live) => {
       const view = await snapshot(signal);
-      if (live()) show(view);
+      if (live()) {
+        show(view);
+        setMessage('');
+      }
     });
   }, [run, show]);
 

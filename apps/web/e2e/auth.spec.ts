@@ -199,3 +199,25 @@ test('a delayed identity check cannot replace the identity from another tab', as
   }
   await expect(page.getByText('別の検証利用者 (MEMBER)')).toBeVisible();
 });
+
+test('a lost logout response clears the alert after manual confirmation', async ({
+  page,
+  users,
+}) => {
+  await signIn(page, users.password);
+  let requests = 0;
+  await page.route('**/api/v1/auth/logout', async (route) => {
+    requests += 1;
+    const server = await route.fetch();
+    expect(server.status()).toBe(204);
+    await route.abort();
+  });
+  await page.getByRole('button', { name: 'ログアウト' }).click();
+  await expect(page.getByRole('alert')).toContainText(
+    '処理結果を確認できません',
+  );
+  await page.getByRole('button', { name: '再試行' }).click();
+  await expect(page.getByRole('heading', { name: 'ログイン' })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(requests).toBe(1);
+});

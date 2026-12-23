@@ -1,7 +1,9 @@
 """Seed a synthetic administrator only in the isolated Playwright database."""
 
+import json
 import os
 import re
+import subprocess
 from pathlib import Path
 
 from sqlalchemy import text
@@ -11,13 +13,63 @@ from app.cli.bootstrap_admin import create_admin
 from app.persistence.database import DatabaseSettings, create_database_engine
 
 
+def isolated_port() -> int:
+    project = os.environ.get("TEST_COMPOSE_PROJECT", "")
+    port_text = os.environ.get("TEST_DB_PORT", "")
+    if (
+        not re.fullmatch(r"asset-m104-[a-z0-9]+", project)
+        or os.environ.get("POSTGRES_DB") != "asset_registry_test"
+        or not re.fullmatch(r"[0-9]{1,5}", port_text)
+        or not 1 <= int(port_text) <= 65535
+    ):
+        raise ValueError("Invalid isolated E2E database configuration")
+
+    identity = subprocess.check_output(
+        [
+            "docker",
+            "ps",
+            "-q",
+            "--filter",
+            f"label=com.docker.compose.project={project}",
+            "--filter",
+            "label=com.docker.compose.service=db",
+        ],
+        text=True,
+        timeout=5,
+    ).split()
+    if len(identity) != 1:
+        raise ValueError("Expected exactly one running isolated database container")
+
+    result = json.loads(
+        subprocess.check_output(
+            ["docker", "inspect", identity[0]],
+            text=True,
+            timeout=5,
+        )
+    )
+    container = result[0]
+    labels = container["Config"]["Labels"]
+    bindings = container["NetworkSettings"]["Ports"].get("5432/tcp") or []
+    if (
+        labels.get("com.docker.compose.project") != project
+        or labels.get("com.docker.compose.service") != "db"
+        or not any(
+            Path(path).parts[-2:] == ("tests", "compose.test.yaml")
+            for path in labels.get("com.docker.compose.project.config_files", "").split(",")
+        )
+        or bindings != [{"HostIp": "127.0.0.1", "HostPort": port_text}]
+        or "POSTGRES_DB=asset_registry_test" not in container["Config"]["Env"]
+    ):
+        raise ValueError("The supplied port is not bound to the isolated E2E database")
+    return int(port_text)
+
+
 def main():
-    assert re.fullmatch(r"asset-m104-[a-z0-9]+", os.environ["TEST_COMPOSE_PROJECT"])
-    assert os.environ["POSTGRES_DB"] == "asset_registry_test"
+    port = isolated_port()
     engine = create_database_engine(
         DatabaseSettings(
             host="127.0.0.1",
-            port=int(os.environ["TEST_DB_PORT"]),
+            port=port,
             name="asset_registry_test",
             user="asset_migrator",
             password_file=Path(os.environ["TEST_DB_MIGRATION_FILE"]),
@@ -35,7 +87,9 @@ def main():
                 text("UPDATE asset_registry.login_limits SET attempts=0 WHERE scope='global'")
             )
         if secret := os.environ.get("TEST_AUTH_PASSWORD"):
-            assert create_admin(engine, "browser@example.com", "検証管理者", HASH.hash(secret))
+            created = create_admin(engine, "browser@example.com", "検証管理者", HASH.hash(secret))
+            if not created:
+                raise RuntimeError("Could not create the isolated E2E administrator")
             with engine.begin() as conn:
                 conn.execute(
                     text("""

@@ -113,3 +113,53 @@ def test_referer_can_include_path_and_query():
     from app.auth.security import origin
 
     assert origin("https://example.com/page?k=v", referer=True) == ("https", "example.com", 443)
+
+
+def test_unexpected_json_parser_failure_stays_correlated_500(monkeypatch, caplog):
+    import json
+    from socket import socket
+    from threading import Event, Thread
+    from types import SimpleNamespace
+
+    import httpx
+    import uvicorn
+
+    from app.api import auth
+    from app.main import create_app
+
+    monkeypatch.setattr(
+        auth,
+        "json",
+        SimpleNamespace(
+            loads=Mock(side_effect=RuntimeError("synthetic internal error")), dumps=json.dumps
+        ),
+    )
+    listening = Event()
+
+    class ObservedServer(uvicorn.Server):
+        async def startup(self, sockets=None):
+            await super().startup(sockets)
+            listening.set()
+
+    with socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+        server = ObservedServer(uvicorn.Config(create_app(), log_config=None, access_log=False))
+        thread = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+        with caplog.at_level("INFO", logger="uvicorn.error"):
+            thread.start()
+            try:
+                assert listening.wait(5) and server.started
+                response = httpx.post(
+                    f"http://127.0.0.1:{port}/api/v1/auth/login", json={}, timeout=5
+                )
+            finally:
+                server.should_exit = True
+                thread.join(timeout=5)
+                assert not thread.is_alive()
+    assert response.status_code == 500 and response.json()["code"] == "INTERNAL_ERROR"
+    assert response.headers["cache-control"] == "no-store"
+    request_id = response.headers["x-request-id"]
+    assert request_id == response.json()["request_id"]
+    assert any(request_id in message for message in caplog.messages)
+    assert "synthetic internal error" not in caplog.text

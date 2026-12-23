@@ -1,0 +1,45 @@
+import subprocess
+import sys
+
+import pytest
+
+PROGRAM = """
+import json, os
+from unittest.mock import MagicMock, patch
+from tests import seed_e2e
+
+port = '54321'
+os.environ.update(TEST_COMPOSE_PROJECT='asset-m104-isolation', POSTGRES_DB='asset_registry_test',
+                  TEST_DB_PORT=port, TEST_DB_MIGRATION_FILE='/tmp/mock-file',
+                  TEST_AUTH_PASSWORD='synthetic fixture password', TEST_AUTH_OTHER_PASSWORD='another fixture password')
+case = sys_arg = __import__('sys').argv[1]
+if case == 'project':
+    os.environ['TEST_COMPOSE_PROJECT'] = 'ordinary-project'
+if case == 'database':
+    os.environ['POSTGRES_DB'] = 'ordinary_database'
+container = {
+    'Config': {'Labels': {'com.docker.compose.project': 'asset-m104-isolation',
+                          'com.docker.compose.service': 'db',
+                          'com.docker.compose.project.config_files': '/tmp/tests/compose.test.yaml'},
+               'Env': ['POSTGRES_DB=asset_registry_test']},
+    'NetworkSettings': {'Ports': {'5432/tcp': [{'HostIp': '127.0.0.1', 'HostPort': '59999' if case == 'port' else port}]}},
+}
+engine = MagicMock()
+with patch.object(seed_e2e.subprocess, 'check_output', side_effect=['a123', json.dumps([container])]),      patch.object(seed_e2e, 'create_database_engine', return_value=engine) as connect,      patch.object(seed_e2e.HASH, 'hash', return_value='mocked-hash'),      patch.object(seed_e2e, 'create_admin', return_value=True) as create:
+    try:
+        seed_e2e.main()
+    except ValueError:
+        if case == 'safe' or connect.called or engine.begin.called or create.called:
+            raise RuntimeError('unsafe guard behavior')
+    else:
+        if case != 'safe' or not engine.begin.called or create.call_count != 1:
+            raise RuntimeError('bootstrap not executed as intended')
+"""
+
+
+@pytest.mark.parametrize("optimized", [False, True])
+@pytest.mark.parametrize("case", ["project", "database", "port", "safe"])
+def test_seed_guard_before_database_changes(optimized, case):
+    args = [sys.executable] + (["-O"] if optimized else []) + ["-c", PROGRAM, case]
+    result = subprocess.run(args, capture_output=True, timeout=15)
+    assert result.returncode == 0, result.stderr.decode()

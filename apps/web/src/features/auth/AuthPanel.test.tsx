@@ -101,6 +101,7 @@ it('handles connection failure and retries the status check', async () => {
   online = true;
   fireEvent.click(retry);
   await screen.findByRole('heading', { name: 'ログイン' });
+  expect(screen.queryByRole('alert')).toBeNull();
 });
 
 it('validates the confirmation and changes the password', async () => {
@@ -200,4 +201,90 @@ it('times out a pending authentication read and offers recovery', async () => {
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('clears a lock timeout after manual recovery', async () => {
+  vi.useFakeTimers();
+  prepare({ me: () => error(401) });
+  let first = true;
+  const locks = vi.fn(
+    (
+      _name: string,
+      { signal }: { signal: AbortSignal },
+      fn: () => Promise<void>,
+    ): Promise<void> => {
+      if (!first) return fn();
+      first = false;
+      return new Promise<void>((_, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('timeout')), {
+          once: true,
+        });
+      });
+    },
+  );
+  vi.stubGlobal('navigator', { locks: { request: locks } });
+  try {
+    render(<AuthPanel />);
+    await act(() => vi.advanceTimersByTimeAsync(8000));
+    expect(screen.getByRole('alert')).toBeTruthy();
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: '再試行' })),
+    );
+    expect(screen.getByRole('heading', { name: 'ログイン' })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('recovers after a different session rejected the stale operation', async () => {
+  let csrf = 'first-session';
+  const fetch = prepare({
+    me: () => Response.json(identity),
+    csrf: () => Response.json({ csrf_token: csrf }),
+  });
+  render(<AuthPanel />);
+  await screen.findByRole('heading', { name: 'アカウント' });
+  csrf = 'second-session';
+  fireEvent.click(screen.getByRole('button', { name: 'ログアウト' }));
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    '認証状態が変更',
+  );
+  fireEvent.click(screen.getByRole('button', { name: '再試行' }));
+  await screen.findByRole('heading', { name: 'アカウント' });
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(fetch.mock.calls.some(([request]) => request.method === 'POST')).toBe(
+    false,
+  );
+});
+
+it('recovers from a lost logout response without replaying the mutation', async () => {
+  let signedIn = true;
+  const logout = vi.fn(() => {
+    signedIn = false;
+    return Promise.reject(new Error('lost response'));
+  });
+  prepare({
+    me: () => (signedIn ? Response.json(identity) : error(401)),
+    csrf: () => Response.json({ csrf_token: 'test-token' }),
+    logout,
+  });
+  render(<AuthPanel />);
+  await screen.findByRole('heading', { name: 'アカウント' });
+  fireEvent.click(screen.getByRole('button', { name: 'ログアウト' }));
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    '処理結果を確認できません',
+  );
+  fireEvent.click(screen.getByRole('button', { name: '再試行' }));
+  await screen.findByRole('heading', { name: 'ログイン' });
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(logout).toHaveBeenCalledTimes(1);
+});
+
+it('explains Web Locks availability without sending an authentication request', async () => {
+  const fetch = prepare({ me: () => error(401) });
+  vi.stubGlobal('navigator', {});
+  render(<AuthPanel />);
+  expect((await screen.findByRole('alert')).textContent).toContain('Web Locks');
+  expect(fetch).not.toHaveBeenCalled();
 });

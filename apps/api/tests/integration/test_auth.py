@@ -496,7 +496,31 @@ def test_container_auth_errors_have_safe_correlated_logs(compose, api, auth_envi
         ),
         login(api),
     ]
-    assert [r.status_code for r in responses] == [401, 403, 422, 422, 200]
+    raw_headers = {**headers, "Content-Type": "application/json"}
+    valid_body = json.dumps({"email": EMAIL, "password": OLD}).encode()
+    boundary = valid_body.ljust(8192)
+    accepted_boundary = api.post(prefix + "/login", content=boundary, headers=raw_headers)
+    assert accepted_boundary.status_code == 409
+    responses.append(accepted_boundary)
+    invalid = [
+        (b'{"n":' + b"7" * 5000 + b"}", raw_headers, 422),
+        (b"[" * 1200 + b"0" + b"]" * 1200, raw_headers, 422),
+        (boundary + b" ", raw_headers, 422),
+        (b"{}", {**headers, "Content-Type": "text/plain"}, 415),
+    ]
+    assert [r.status_code for r in responses] == [401, 403, 422, 422, 200, 409]
+    for payload, content_headers, status in invalid:
+        result = api.post(prefix + "/login", content=payload, headers=content_headers)
+        assert result.status_code == status
+        assert result.headers["cache-control"] == "no-store"
+        assert result.headers["x-request-id"] == result.json()["request_id"]
+        assert result.json()["code"] == (
+            "VALIDATION_ERROR" if status == 422 else "UNSUPPORTED_MEDIA_TYPE"
+        )
+        if "7777777777" in result.text:
+            pytest.fail("Numeric input reflected", pytrace=False)
+        responses.append(result)
+
     for result in responses[2:4]:
         assert set(result.json()) == {"code", "message", "request_id"}
         assert result.json()["code"] == "VALIDATION_ERROR"
@@ -555,3 +579,108 @@ def test_origin_duplicate_and_referer_fallback(auth_environment):
             headers={"Referer": ORIGIN + "/login?continue=1"},
         )
         assert result.status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("count", "expired", "parallel"),
+    [
+        (20000, True, False),
+        (19999, False, False),
+        (20000, False, False),
+        (20000, True, True),
+    ],
+)
+def test_capacity_rechecks_reclaimed_target(auth_environment, count, expired, parallel):
+    from app.auth.security import keyed
+
+    engine, migrator = auth_environment
+    config = AuthSettings.from_environment()
+    assert config is not None
+    service = AuthService(engine, config)
+    peer, account = b"192.0.2.41", b"capacity-fixture"
+    account_key = keyed(config.limit_key, "login_account", account)
+    source_key = keyed(config.limit_key, "login_source", peer)
+    with migrator.begin() as conn:
+        conn.execute(
+            text("""
+            INSERT INTO asset_registry.login_limits
+            SELECT 'change_source', sha256(n::text::bytea), now(), 1,
+              now() + interval '10 minutes' FROM generate_series(1,:n) AS n
+        """),
+            {"n": count - int(expired)},
+        )
+        if expired:
+            conn.execute(
+                text("""
+                INSERT INTO asset_registry.login_limits VALUES
+                ('login_account', :key, now()-interval '2 minutes', 10, now()-interval '1 minute')
+            """),
+                {"key": account_key},
+            )
+
+    gate = Barrier(2, timeout=5)
+
+    def reserve(_=None):
+        if parallel:
+            gate.wait()
+        with pytest.raises(Denied) as outcome:
+            service._reserve("login", account, peer, uuid4())
+        assert (outcome.value.status, outcome.value.retry) == (429, 1)
+
+    if parallel:
+        with ThreadPoolExecutor(2) as pool:
+            list(pool.map(reserve, range(2)))
+    else:
+        reserve()
+    with engine.connect() as conn:
+        assert (
+            conn.scalar(
+                text("SELECT count(*) FROM asset_registry.login_limits WHERE scope <> 'global'")
+            )
+            == 20000
+        )
+        assert (
+            conn.scalar(
+                text(
+                    "SELECT attempts FROM asset_registry.login_limits WHERE scope='login_account' AND subject_key=:key"
+                ),
+                {"key": account_key},
+            )
+            is None
+        )
+        assert conn.scalar(
+            text(
+                "SELECT attempts FROM asset_registry.login_limits WHERE scope='login_source' AND subject_key=:key"
+            ),
+            {"key": source_key},
+        ) == (None if count == 20000 and not expired else 2 if parallel else 1)
+
+    # Create spare capacity by expiring a filler row, then repeat a reclaim and reservation.
+    for run in range(2):
+        with migrator.begin() as conn:
+            conn.execute(
+                text("""
+                UPDATE asset_registry.login_limits SET window_start=now()-interval '2 minutes',
+                  expires_at=now()-interval '1 minute' WHERE ctid=(
+                    SELECT ctid FROM asset_registry.login_limits WHERE scope='change_source'
+                    AND expires_at>now() LIMIT 1)
+            """)
+            )
+        # A new source was denied at an already full table; permit both missing rows in that case.
+        if run == 0:
+            with migrator.begin() as conn:
+                conn.execute(
+                    text("""
+                    DELETE FROM asset_registry.login_limits WHERE ctid=(
+                      SELECT ctid FROM asset_registry.login_limits WHERE scope='change_source'
+                      AND expires_at>now() LIMIT 1)
+                """)
+                )
+        service._reserve("login", account, f"192.0.2.{42 + run}".encode(), uuid4())
+        with engine.connect() as conn:
+            assert (
+                conn.scalar(
+                    text("SELECT count(*) FROM asset_registry.login_limits WHERE scope <> 'global'")
+                )
+                <= 20000
+            )

@@ -9,19 +9,10 @@ scratch=$(mktemp -d)
 export TEST_COMPOSE_PROJECT="asset-m104-$(printf %s "${scratch##*.}" | tr "[:upper:]" "[:lower:]")"
 export POSTGRES_DB=asset_registry_test
 export MIGRATION_STATEMENT_TIMEOUT_MS=300000 MIGRATION_LOCK_TIMEOUT_MS=5000
-for field in ADMIN APP MIGRATION; do
-  name="POSTGRES_${field}_PASSWORD"
-  export "$name=$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
-  if [[ "${GITHUB_ACTIONS:-}" == true ]]; then printf '::add-mask::%s\n' "${!name}"; fi
-done
 
 compose_files=(-f "$root/compose.yaml" -f "$root/tests/compose.test.yaml")
 if [[ "$mode" != fault ]]; then
   export TEST_AUTH_KEY_DIR="$scratch"
-  for key in limit csrf audit; do
-    python3 -c 'import secrets, sys; sys.stdout.buffer.write(secrets.token_bytes(32))' > "$scratch/$key"
-    chmod 0444 "$scratch/$key"
-  done
   compose_files+=(-f "$root/tests/compose.auth-test.yaml")
 fi
 
@@ -38,18 +29,19 @@ cleanup() {
   fi
   compose unpause db >/dev/null 2>&1 || true
   if ! compose down --volumes --rmi local --timeout 10; then
-    status=1
+    if [[ "$status" -eq 0 ]]; then status=1; fi
   fi
-  if [[ -f "$scratch/report.xml" ]]; then
-    python3 "$root/scripts/safe-test-report.py" "$scratch/report.xml" "$report" || {
+  if ! python3 "$root/scripts/safe-test-report.py" junit "$scratch/report.xml" "$report"; then
+    if [[ "$status" -eq 0 ]]; then status=1; fi
+  fi
+  if [[ "$mode" == coverage ]]; then
+    if ! python3 "$root/scripts/safe-test-report.py" coverage "$scratch/coverage.xml" "$root/test-results/api-coverage.xml"; then
       if [[ "$status" -eq 0 ]]; then status=1; fi
-    }
+    fi
   fi
-  if [[ "$mode" == coverage && -f "$scratch/coverage.xml" ]]; then
-    mkdir -p "$root/test-results"
-    cp "$scratch/coverage.xml" "$root/test-results/api-coverage.xml"
+  if ! rm -rf -- "$scratch"; then
+    if [[ "$status" -eq 0 ]]; then status=1; fi
   fi
-  rm -rf -- "$scratch"
   exit "$status"
 }
 report="$root/test-results/$mode.xml"
@@ -61,6 +53,18 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 umask 077
+for field in ADMIN APP MIGRATION; do
+  name="POSTGRES_${field}_PASSWORD"
+  export "$name=$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
+  if [[ "${GITHUB_ACTIONS:-}" == true ]]; then printf '::add-mask::%s\n' "${!name}"; fi
+done
+
+if [[ "$mode" != fault ]]; then
+  for key in limit csrf audit; do
+    python3 -c 'import secrets, sys; sys.stdout.buffer.write(secrets.token_bytes(32))' > "$scratch/$key"
+    chmod 0444 "$scratch/$key"
+  done
+fi
 printf '%s' "$POSTGRES_APP_PASSWORD" > "$scratch/app"
 printf '%s' "$POSTGRES_MIGRATION_PASSWORD" > "$scratch/migration"
 

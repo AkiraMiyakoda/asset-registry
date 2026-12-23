@@ -32,3 +32,5 @@ Web Locksは安全なコンテキストを必要とする。利用できない�
 実行コマンドは `npm --prefix apps/web run check`、`npm --prefix apps/web run test:coverage`、APIのRuff・mypy、`./scripts/test-db.sh coverage`、`integration`、`fault`、`e2e`、`e2e --repeat-each=3`、`./scripts/check-contract.sh`、`./scripts/check-dependencies.sh`、`./scripts/check-secrets.sh`。修正コミットのGitHub Actions結果はPRを参照する。
 
 隔離ローカルの失敗注入では、pytestで標準出力・標準エラー・例外に検査用マーカーを出した後、公開用ログとJUnitで値が残らないことを確認した。Playwrightではログインとパスワード変更後に意図的に失敗させ、生成した初期パスワード、変更後パスワード、Cookieのセッション値、CSRF値、DB資格情報が公開用ログ・JUnitに含まれないことを照合した。後続ケースは再初期化した資格情報でログインに成功。失敗コンテキストと生ファイルは専用一時領域ごと回収した。これらの失敗注入はGitHub Actionsでは実行していない。
+
+第1回と第2回の独立レビュー原文は [第1回原文](reviews/m1-05-review-01.md)・[第2回原文](reviews/m1-05-review-02.md) を参照する。第2回の指摘への対応は [第2回対応記録](m1-05-review-02-response.md) に分けた。

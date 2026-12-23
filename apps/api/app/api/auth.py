@@ -177,8 +177,11 @@ class LimitAuthBody:
 
         try:
             json.loads(body.decode("utf-8"))
-        except UnicodeDecodeError, json.JSONDecodeError, RecursionError:
+        except ValueError, RecursionError:
             await reject(422, "VALIDATION_ERROR")
+            return
+        except Exception:
+            await reject(500, "INTERNAL_ERROR")
             return
 
         async def replay():

@@ -86,14 +86,12 @@ class AuthService:
                 {"key": GLOBAL_KEY},
             ).one()
             timestamp = now(conn)
+            read_window = text("""
+                SELECT attempts, expires_at FROM asset_registry.login_limits
+                WHERE scope=:scope AND subject_key=:key
+            """)
             windows = [
-                conn.execute(
-                    text("""
-                    SELECT attempts, expires_at FROM asset_registry.login_limits
-                    WHERE scope=:scope AND subject_key=:key
-                    """),
-                    {"scope": scope, "key": key},
-                ).one_or_none()
+                conn.execute(read_window, {"scope": scope, "key": key}).one_or_none()
                 for scope, key, _, _ in fields
             ]
             blocked_until = max(
@@ -104,8 +102,10 @@ class AuthService:
                 ),
                 default=None,
             )
-            for (scope, key, maximum, lifetime), row in zip(fields, windows, strict=True):
+            for scope, key, maximum, lifetime in fields:
                 params = {"scope": scope, "key": key}
+                # Earlier reservations may have reclaimed this expired row.
+                row = conn.execute(read_window, params).one_or_none()
                 if row is None:
                     # Bounded reclamation before rejecting new keys. The global row stays fixed.
                     conn.execute(
