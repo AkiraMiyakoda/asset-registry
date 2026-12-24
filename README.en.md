@@ -4,7 +4,11 @@
 
 Asset Registry is a portfolio project for building a web app and REST API to track equipment, loans, and returns at a fictional small company. It demonstrates AI-assisted software development from requirements and design through testing, review, release, and operations. A human maintainer owns the final decisions.
 
-**M1-04 (code quality, automated tests and CI)** is complete. The web page shows the API connection status. Authentication, asset and loan management, and the public demo are planned for later milestones. [Independent review and maintainer approval](docs/m1-04-review-response.md#第2回独立レビューと最終承認)
+The human maintainer approved completion of **M1-05 (user model and authentication foundation)** on December 24, 2026, after four independent reviews. [Verification and final approval](docs/m1-05-verification.md#人間による最終承認)
+
+The Japanese web UI shows API connectivity. With authentication enabled, users can sign in, view their email address and session expiry, change their own password, and sign out. The API returns the current user's profile and records authentication events in the audit log. An interactive CLI creates the initial administrator.
+
+M1-06 will add business API authorization based on role, whether the caller is acting on their own behalf, and the specific resource. M1-07 will test authentication and authorization together. Asset and loan management and the public demo are planned for later milestones. Production HTTPS termination and Safari on physical iOS devices remain unverified.
 
 The web app uses TypeScript, React, and Vite. The API uses Python and FastAPI. The approved design uses PostgreSQL for storage and Docker Compose for the full local environment.
 
@@ -20,6 +24,12 @@ docker compose stop
 ```
 
 The web app binds to loopback on port 5173 by default. Set `WEB_PORT` in `.env` if that port is in use. The PostgreSQL volume persists after stopping the stack. The guide covers DB roles, readiness, migrations, and recovery.
+
+### Try authentication
+
+The default Compose stack runs database migrations with authentication disabled. Once the API is reachable, the Japanese authentication panel reports that authentication is unavailable.
+
+Follow [Enable authentication](docs/database-development.md#認証を有効にする) to configure three separate keys and the allowed web origin, start the stack with `compose.auth.yaml`, verify that the `0002_auth` migration has been applied, and create the initial administrator via the CLI. Use a browser with Web Locks support over HTTPS or a trusted loopback address such as `http://127.0.0.1:5173`.
 
 ## Local development without containers
 
@@ -69,7 +79,7 @@ Start the API and web development servers from the repository root in separate t
 npm --prefix apps/web run dev
 ```
 
-Open [the web app](http://127.0.0.1:5173/). The page displays a loading state followed by a connection result in Japanese. Stop the API and reload the page to see the connection error. Vite forwards the browser's same-origin `/healthz` request to the API.
+Open [the web app](http://127.0.0.1:5173/). The page displays a loading state followed by a connection result in Japanese. Stop the API and reload the page to see the connection error. Vite forwards same-origin requests to `/healthz` and paths under `/api/v1` to the API.
 
 ```sh
 curl -fsS http://127.0.0.1:8000/healthz
@@ -78,7 +88,7 @@ npm --prefix apps/web run typecheck
 npm --prefix apps/web run build
 ```
 
-The health response is `{"status":"ok"}`. Run `npm --prefix apps/web run check` to run both type checking and the build. The build writes to `apps/web/dist/`. To serve the build outside Vite development, route `/healthz` to the API at the same origin.
+The health response is `{"status":"ok"}`. Run `npm --prefix apps/web run check` to run both type checking and the build. The build writes to `apps/web/dist/`. To serve the build outside Vite development, route `/healthz` and paths under `/api/v1` to the API at the same origin.
 
 The API starts with its OpenAPI JSON endpoint enabled. Set `ASSET_REGISTRY_OPENAPI_ENABLED=false` in the API process environment to disable it. [The example file](apps/api/.env.example) documents the setting.
 
@@ -111,14 +121,14 @@ The project source is licensed under the [MIT License](LICENSE). [Third-party li
 
 ## Quality checks
 
-Install dependencies with the pinned toolchains and lockfiles above. Run the same checks locally and in CI.
+Install dependencies with the pinned toolchains and lockfiles above. The [M1-04 quality, automated testing and CI foundation](docs/m1-04-review-response.md#第2回独立レビューと最終承認) is complete. Run the checks below locally or in CI. The API coverage check combines unit and integration tests against isolated PostgreSQL.
 
 ```sh
 npm --prefix apps/web run check
 npm --prefix apps/web run test:coverage
 (cd apps/api && uv run --locked ruff check . && uv run --locked ruff format --check .)
 (cd apps/api && uv run --locked mypy app migrations scripts tests)
-(cd apps/api && uv run --locked pytest tests/unit --cov=app --cov-report=term-missing)
+./scripts/test-db.sh coverage
 ./scripts/check-contract.sh
 ./scripts/test-db.sh integration
 apps/web/node_modules/.bin/playwright install chromium
@@ -127,8 +137,4 @@ apps/web/node_modules/.bin/playwright install chromium
 ./scripts/check-secrets.sh
 ```
 
-The Docker test script creates and cleans up isolated projects. Run `./scripts/test-db.sh fault` for readiness fault tests. See the [test strategy](docs/test-strategy.md) and [M1-04 verification record](docs/m1-04-verification.md).
-
-### Try authentication
-
-Follow the [database setup guide](docs/database-development.md#認証を有効にする) to enable authentication and create the initial administrator. M1-05 covers sign-in, sign-out, and changing your own password. Asset workflows are planned for later milestones.
+The Docker test script creates and cleans up isolated projects. Run `./scripts/test-db.sh fault` for readiness fault tests. See the [test strategy](docs/test-strategy.md), [M1-04 verification record](docs/m1-04-verification.md), and [M1-05 verification record](docs/m1-05-verification.md).
