@@ -4,7 +4,11 @@
 
 Asset Registry は、架空の小規模企業で備品の管理と貸出・返却を行う Web アプリケーションと REST API を題材にしたポートフォリオです。要求分析、設計、テスト、レビュー、リリース、運用を通じて、AI を活用したソフトウェア開発の進め方を示します。最終判断は人間の管理者が担います。
 
-**M1-04（品質管理・自動テスト・CI）** は完了しました。Web 画面で API の接続状態を表示します。認証、資産・貸出管理、公開デモは後続のマイルストーンで扱います。[独立レビューと管理者の最終承認](docs/m1-04-review-response.md#第2回独立レビューと最終承認)
+2026年12月24日、プロジェクト管理者が第4回独立レビューの結果を確認し、**M1-05（ユーザーモデル・認証基盤）** の完了を最終承認しました。[検証結果と人間による最終承認](docs/m1-05-verification.md#人間による最終承認)
+
+日本語の Web 画面で API の接続状態を確認できます。認証を有効にすると、ログイン、本人のメールアドレスとセッション有効期限の確認、本人によるパスワード変更、ログアウトができます。API はログイン中の本人情報を返し、認証イベントを監査ログに記録します。初期管理者は対話式 CLI で作成します。
+
+業務 API でロール・本人性・対象リソースに基づいて操作を許可する仕組みは M1-06、認証・認可の総合検証は M1-07 で扱います。資産・貸出管理と公開デモは後続の予定です。本番相当の HTTPS 終端や Safari・iOS 実機での動作は未検証です。
 
 Web は TypeScript・React・Vite、API は Python・FastAPI を使用します。採択済みの設計では、データベースに PostgreSQL、開発環境全体の構成に Docker Compose を使用します。
 
@@ -20,6 +24,12 @@ docker compose stop
 ```
 
 Web は既定でループバックの 5173 ポートに公開します。ポートが競合する場合は `.env` で `WEB_PORT` を変更してください。停止後も PostgreSQL のボリュームは保持されます。DB ロール、準備状態、移行、復旧は開発手順を参照してください。
+
+### 認証を試す
+
+既定の Compose 構成では DB 移行を実行しますが、認証は無効です。API への接続に成功すると、認証欄に認証を利用できない旨が表示されます。
+
+[認証を有効にする手順](docs/database-development.md#認証を有効にする)に沿って、3種類の鍵と Web の許可オリジンを設定し、`compose.auth.yaml` を追加して起動します。DB 移行 `0002_auth` の適用を確認し、CLI で初期管理者を作成してください。Web Locks 対応ブラウザで、HTTPS または `http://127.0.0.1:5173` などの安全とみなされるループバックアドレスを使います。
 
 ## コンテナを使わないローカル開発
 
@@ -69,7 +79,7 @@ npm --prefix apps/web ci
 npm --prefix apps/web run dev
 ```
 
-[Web 画面](http://127.0.0.1:5173/)を開くと、接続中の表示に続いて API の接続結果が表示されます。API を停止して画面を再読み込みすると通信失敗を確認できます。ブラウザからの同一オリジンの `/healthz` リクエストは Vite が API に転送します。
+[Web 画面](http://127.0.0.1:5173/)を開くと、接続中の表示に続いて API の接続結果が表示されます。API を停止して画面を再読み込みすると通信失敗を確認できます。Vite は同一オリジンの `/healthz` と `/api/v1` 以下へのリクエストを API に転送します。
 
 ```sh
 curl -fsS http://127.0.0.1:8000/healthz
@@ -78,7 +88,7 @@ npm --prefix apps/web run typecheck
 npm --prefix apps/web run build
 ```
 
-ヘルスチェックの応答は `{"status":"ok"}` です。型検査とビルドをまとめて実行するには `npm --prefix apps/web run check` を使います。成果物の出力先は `apps/web/dist/` です。Vite の開発サーバー以外で配信する場合は、同一オリジンの `/healthz` を API に転送します。
+ヘルスチェックの応答は `{"status":"ok"}` です。型検査とビルドをまとめて実行するには `npm --prefix apps/web run check` を使います。成果物の出力先は `apps/web/dist/` です。Vite の開発サーバー以外で配信する場合は、同一オリジンの `/healthz` と `/api/v1` 以下を API に転送します。
 
 API 起動時は OpenAPI JSON を取得できます。無効にするには、API プロセスの環境変数に `ASSET_REGISTRY_OPENAPI_ENABLED=false` を設定します。設定は[環境変数の例](apps/api/.env.example)を参照してください。
 
@@ -111,14 +121,14 @@ contract=$(mktemp)
 
 ## 品質検査
 
-上記の固定ツールとロックファイルで依存を導入してから、ローカルと CI で共通のコマンドを実行します。
+上記の固定ツールとロックファイルで依存を導入してから、[M1-04 で整備した品質管理・自動テスト・CI 基盤](docs/m1-04-review-response.md#第2回独立レビューと最終承認)の共通コマンドを実行します。API の行カバレッジは単体テストと隔離した PostgreSQL での統合テストを合わせて計測します。
 
 ```sh
 npm --prefix apps/web run check
 npm --prefix apps/web run test:coverage
 (cd apps/api && uv run --locked ruff check . && uv run --locked ruff format --check .)
 (cd apps/api && uv run --locked mypy app migrations scripts tests)
-(cd apps/api && uv run --locked pytest tests/unit --cov=app --cov-report=term-missing)
+./scripts/test-db.sh coverage
 ./scripts/check-contract.sh
 ./scripts/test-db.sh integration
 apps/web/node_modules/.bin/playwright install chromium
@@ -127,8 +137,4 @@ apps/web/node_modules/.bin/playwright install chromium
 ./scripts/check-secrets.sh
 ```
 
-Docker 検証スクリプトは隔離プロジェクトを作成し、終了時に回収します。準備確認の障害試験は `./scripts/test-db.sh fault` で実行します。[テスト戦略](docs/test-strategy.md)と [M1-04 検証記録](docs/m1-04-verification.md)を参照してください。
-
-### 認証を試す
-
-M1-05 の認証は [DB 開発手順](docs/database-development.md#認証を有効にする) に沿って、有効化と初期管理者作成を行ってから利用できます。ログイン、ログアウト、本人によるパスワード変更が対象です。資産等の業務機能は後続で扱います。
+Docker 検証スクリプトは隔離プロジェクトを作成し、終了時に回収します。準備確認の障害試験は `./scripts/test-db.sh fault` で実行します。[テスト戦略](docs/test-strategy.md)、[M1-04 検証記録](docs/m1-04-verification.md)、[M1-05 検証記録](docs/m1-05-verification.md)を参照してください。
