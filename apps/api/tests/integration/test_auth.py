@@ -69,7 +69,9 @@ def owned_auth_data(migrator, password_hash):
             text("SELECT id FROM asset_registry.users WHERE email=:email"), {"email": EMAIL}
         ).scalar_one()
         marker = conn.execute(
-            text("SELECT id FROM asset_registry.audit_logs WHERE target_id=:id"), {"id": owner}
+            text("""SELECT id FROM asset_registry.audit_logs WHERE target_id=:id
+                AND action='auth.bootstrap_admin' AND target_type='user'"""),
+            {"id": owner},
         ).scalar_one()
     # Only a committed initialization reaches this cleanup scope.
     try:
@@ -81,7 +83,9 @@ def owned_auth_data(migrator, password_hash):
                 or conn.scalars(text("SELECT id FROM asset_registry.users")).all() != [owner]
                 or not conn.scalar(
                     text(
-                        "SELECT EXISTS(SELECT FROM asset_registry.audit_logs WHERE id=:marker AND target_id=:owner)"
+                        """SELECT EXISTS(SELECT FROM asset_registry.audit_logs
+                        WHERE id=:marker AND target_id=:owner
+                        AND action='auth.bootstrap_admin' AND target_type='user')"""
                     ),
                     {"marker": marker, "owner": owner},
                 )
@@ -1124,12 +1128,51 @@ def test_parallel_readers_and_release(protected_app):
     assert service.engine.pool.checkedout() == 0
 
 
-def test_expiry_during_resource_wait(protected_app):
+def test_expiry_during_resource_wait(protected_app, monkeypatch):
+    from app.api import common
+    from app.auth.security import digest
+
     client, db = protected_app
     uid = UUID(login(client).json()["user"]["id"])
     service = client.app.state.auth
     reached: Queue[int] = Queue()
-    materialized = Event()
+    expected = uuid4()
+    fetched: list[UUID | None] = []
+    rejected: list[Denied] = []
+    rendered: list[Denied] = []
+    original_require = service.require
+    original_response = common.error_response
+    token = client.cookies[service.config.cookie]
+
+    def observe_exit(conn, supplied_token):
+        # Verify that expiry alone excludes this exact session from the real lookup.
+        assert fetched == [expected]
+        assert supplied_token == token
+        assert conn.scalar(text("SELECT pg_backend_pid()")) == pid
+        assert (
+            conn.scalar(
+                text("""
+            SELECT s.expires_at <= clock_timestamp()
+            FROM asset_registry.sessions s JOIN asset_registry.users u ON s.user_id=u.id
+            WHERE s.token_digest=:digest AND s.revoked_at IS NULL AND u.is_active
+              AND u.id=:uid AND s.auth_version=u.auth_version AND u.role='ADMIN'
+        """),
+                {"digest": digest(token), "uid": uid},
+            )
+            is True
+        )
+        try:
+            return original_require(conn, supplied_token)
+        except Denied as error:
+            rejected.append(error)
+            raise
+
+    def observe_response(request, error):
+        rendered.append(error)
+        return original_response(request, error)
+
+    monkeypatch.setattr(service, "require", observe_exit)
+    monkeypatch.setattr(common, "error_response", observe_response)
 
     @client.app.get("/api/v1/resource")
     def resource(request: Request):
@@ -1140,12 +1183,12 @@ def test_expiry_during_resource_wait(protected_app):
             value = conn.scalar(
                 text("SELECT owner_id FROM asset_registry.test_records WHERE id=1 FOR SHARE")
             )
-            materialized.set()
+            fetched.append(value)
             return {"private": str(value)}
 
     with db.begin() as conn:
         conn.execute(
-            text("INSERT INTO asset_registry.test_records(owner_id) VALUES (:id)"), {"id": uid}
+            text("INSERT INTO asset_registry.test_records(owner_id) VALUES (:id)"), {"id": expected}
         )
         conn.execute(
             text(
@@ -1182,11 +1225,17 @@ def test_expiry_during_resource_wait(protected_app):
                 if not valid:
                     break
                 time.sleep(0.01)
-            assert not future.done() and not materialized.is_set()
+            assert not future.done() and not fetched and not rejected
         response = future.result(timeout=5)
-        assert materialized.is_set()
+        assert fetched == [expected]
+        assert len(rejected) == 1
+        assert rejected[0].status == 401 and rejected[0].code == "UNAUTHENTICATED"
+        assert len(rendered) == 1 and rendered[0] is rejected[0]
         assert response.status_code == 401 and response.json()["code"] == "UNAUTHENTICATED"
         assert "private" not in response.text and str(uid) not in response.text
+        assert str(expected) not in response.text and all(
+            str(expected) not in v for v in response.headers.values()
+        )
     assert service.engine.pool.checkedout() == 0
     with db.begin() as conn:
         conn.execute(text("SELECT id FROM asset_registry.users FOR UPDATE NOWAIT"))
@@ -1239,8 +1288,17 @@ def test_late_backend_and_unrelated_waiter(protected_app, reuse):
         second.result(timeout=5)
 
 
+AUDIT_MISMATCHES = {
+    "lost": "target_id=NULL",
+    "action": "action='auth.login_succeeded'",
+    "type": "target_type='unknown'",
+    "both": "action='auth.login_succeeded', target_type='unknown'",
+    "missing": None,
+}
+
+
 @pytest.mark.parametrize(
-    "phase", ["before", "during", "existing", "body", "cleanup", "lost", "normal"]
+    "phase", ["before", "during", "existing", "body", "cleanup", *AUDIT_MISMATCHES, "normal"]
 )
 def test_owned_lifecycle(compose, phase, monkeypatch):
     from tests.integration.test_postgres import engine
@@ -1292,22 +1350,26 @@ def test_owned_lifecycle(compose, phase, monkeypatch):
                     entered = True
                     if phase == "body":
                         fail()
-                    if phase == "lost":
-                        conn.execute(text("UPDATE asset_registry.audit_logs SET target_id=NULL"))
+                    if phase in AUDIT_MISMATCHES:
+                        mutation = AUDIT_MISMATCHES[phase]
+                        if mutation is None:
+                            conn.execute(text("DELETE FROM asset_registry.audit_logs"))
+                        else:
+                            conn.execute(text("UPDATE asset_registry.audit_logs SET " + mutation))
                     after_setup = snapshot()
             except RuntimeError as exc:
                 expected = {
                     "existing": "Authentication stores already in use",
-                    "lost": "Authentication fixture ownership lost",
+                    **dict.fromkeys(AUDIT_MISMATCHES, "Authentication fixture ownership lost"),
                 }.get(phase, "injected " + phase)
                 if str(exc) != expected or phase == "normal":
                     raise
             else:
                 if phase != "normal":
                     pytest.fail("expected lifecycle failure")
-            if entered != (phase in {"normal", "body", "cleanup", "lost"}):
+            if entered != (phase in {"normal", "body", "cleanup", *AUDIT_MISMATCHES}):
                 pytest.fail("unexpected initialization state")
-            expected_data = after_setup if phase in {"cleanup", "lost"} else baseline
+            expected_data = after_setup if phase in {"cleanup", *AUDIT_MISMATCHES} else baseline
             if snapshot() != expected_data:
                 pytest.fail("fixture altered unowned data or committed partial cleanup")
             outer.rollback()

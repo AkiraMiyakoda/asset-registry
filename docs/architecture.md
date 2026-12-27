@@ -1,6 +1,6 @@
 # Asset Registry アーキテクチャ
 
-**状態 ADR-0001〜0014 採択済み、M1-05 完了、M1-06 第3回独立レビュー・人間の最終承認待ち**。根拠は承認済みの[仕様書 v0.1.0](specification.md)。図は全体設計を示す。現在の公開契約は認証とヘルスチェックで、資産・貸出・ユーザー管理・監査閲覧・CSVの業務APIと画面はM2以降に実装する。Compose による起動と DB 管理は [DB 開発手順](database-development.md) を参照する。
+**状態 ADR-0001〜0014 採択済み、M1-05 完了、M1-06 第4回独立レビュー・人間の最終承認待ち**。根拠は承認済みの[仕様書 v0.1.0](specification.md)。図は全体設計を示す。現在の公開契約は認証とヘルスチェックで、資産・貸出・ユーザー管理・監査閲覧・CSVの業務APIと画面はM2以降に実装する。Compose による起動と DB 管理は [DB 開発手順](database-development.md) を参照する。
 
 ## システム構成
 
@@ -129,7 +129,7 @@ ADR-0001〜0014 は採択済み。[採択済み ADR の一覧](adr/README.md#採
 - **M1-03 完了** — ローカル Compose で `db` の準備完了後に `migrate` を実行し、API と Web を起動する。内部の `/readyz` は業務用プールと分離した子プロセスで DB とリビジョンを確認する。同一ワーカーの要求でプローブ結果を共有する方式は [ADR-0011](adr/0011-readiness-probe.md) に従う。移行接続は専用の実行・ロック待ち期限を持つ。[DB 開発手順](database-development.md) と[レビュー対応記録](m1-03-review-response.md)を参照する。
 - M1-01 の証跡は Codex による公式資料・公開パッケージメタデータの調査、比較案、文書整備。人間の承認は各 ADR と[開発計画](development-plan.md)に記録した。
 
-- **[M1-04 完了](m1-04-review-response.md#第3回独立レビューと最終承認)** — OpenAPI 正本から Web 型を生成する。CI の `API contract` は FastAPI の正規化出力を正本と、再生成した TypeScript 型を追跡済みの型と照合する。Web と API の単体・実 PostgreSQL・Chromium は [テスト戦略](test-strategy.md) に従う。
+- **[M1-04 完了](m1-04-review-response.md#第2回独立レビューと最終承認)** — OpenAPI 正本から Web 型を生成する。CI の `API contract` は FastAPI の正規化出力を正本と、再生成した TypeScript 型を追跡済みの型と照合する。Web と API の単体・実 PostgreSQL・Chromium は [テスト戦略](test-strategy.md) に従う。
 
 ## 現在の実装と保留事項
 
