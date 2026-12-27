@@ -27,7 +27,7 @@
 | 作業 | 状態 | 記録・完了条件 |
 | --- | --- | --- |
 | M1-05 ユーザーモデル・認証基盤 | 完了（2026-12-24 人間承認） | [検証・全4回のレビューと最終承認](m1-05-verification.md#人間による最終承認)・[開発記録](development-log-2026-12-24.md)。FR-002 は未認証の拒否、本人の特定、現在の状態取得まで。業務 API の認可は M1-06、総合検証は M1-07 に引き継ぐ。 |
-| M1-06 ロールベースのアクセス制御 | 自己検証・レビュー段階 | [Issue #8](https://github.com/AkiraMiyakoda/asset-registry/issues/8)・[ADR-0014](adr/0014-authorization.md)・[実装と検証](m1-06-verification.md)。業務別の受入は各機能で行う。 |
+| M1-06 ロールベースのアクセス制御 | 完了（2026-12-28 人間承認） | [Issue #8](https://github.com/AkiraMiyakoda/asset-registry/issues/8)・[ADR-0014](adr/0014-authorization.md)・[検証と最終承認](m1-06-verification.md#人間による最終承認)・[開発記録](development-log-2026-12-28.md)。業務別の受入は各機能で行う。 |
 
 ### 登録候補一覧
 
@@ -57,4 +57,4 @@
 | 既知の判断事項 | D-01（名称・所有先）、D-02（ライセンス）、D-03（技術構成）、D-04（認証・初期管理者・監査）、D-05（データモデル・CSV）、D-06（デモ）、D-07（保持・バックアップ）、D-08（性能・カバレッジ）、D-09（言語・UI） | 仕様第17節に従う。UUID 方式はデータモデル実装前に ADR で決定 |
 | セキュリティ連絡先 | 非公開窓口と公開可能な案内を管理者が決定 | リポジトリ公開前 |
 
-M1-05 の認証基盤は [Issue #5](https://github.com/AkiraMiyakoda/asset-registry/issues/5) と [実装・検証記録](m1-05-verification.md) で追跡する。業務リソース単位の認可は M1-06 以降で扱う。
+M1-05 の認証基盤は [Issue #5](https://github.com/AkiraMiyakoda/asset-registry/issues/5) と [実装・検証記録](m1-05-verification.md) で追跡する。M1-06 で共通の認可基盤を整備した。業務リソースごとの適用は各機能で検証する。
