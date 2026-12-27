@@ -23,6 +23,7 @@ export async function snapshot(
     signal,
     cache: 'no-store',
   });
+  if (confirmed.response.status === 401) return;
   if (
     !confirmed.data ||
     confirmed.data.session_epoch !== user.data.session_epoch ||
@@ -53,6 +54,7 @@ export type Access = {
   hash: string;
   generation: number;
   signal: AbortSignal;
+  signedOut: () => void;
   refresh: (preserve?: boolean, rejected?: Snapshot) => void;
   navigate: (hash: string) => void;
 };

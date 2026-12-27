@@ -39,7 +39,7 @@ export function errorText({ status, code }: Failure) {
 // Serialize confirmation and dispatch with authentication changes, not the network wait.
 export function useRequest(access: Access) {
   const active = useRef<AbortController | undefined>(undefined);
-  const { hash, view, signal: lifetime, refresh } = access;
+  const { hash, view, signal: lifetime, refresh, signedOut } = access;
   useEffect(
     () => () => {
       active.current?.abort();
@@ -74,6 +74,7 @@ export function useRequest(access: Access) {
             if (!live() || signal.aborted) return;
             const now = await snapshot(signal);
             if (!live() || signal.aborted) return;
+            if (!now) return signedOut();
             if (
               !sameSession(view, now) ||
               history.state?.session_epoch !== view.identity.session_epoch
@@ -118,6 +119,6 @@ export function useRequest(access: Access) {
         if (active.current === controller) active.current = undefined;
       }
     },
-    [hash, lifetime, view, refresh],
+    [hash, lifetime, view, refresh, signedOut],
   );
 }

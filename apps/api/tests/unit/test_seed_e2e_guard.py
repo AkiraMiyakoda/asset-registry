@@ -27,13 +27,25 @@ container = {
 seed_e2e.ownership=lambda conn: ['admin','member','marker']
 engine = MagicMock()
 connection=engine.begin.return_value.__enter__.return_value
+connection.scalars.return_value.all.return_value = {
+    'missing': [], 'changed': [bytes([1])*32], 'extra': [bytes(32), bytes([1])*32]
+}.get(case,[bytes(32)])
 connection.scalar.return_value=case=='assets'
 with patch.object(seed_e2e.subprocess, 'check_output', side_effect=['a123', json.dumps([container])]),      patch.object(seed_e2e, 'create_database_engine', return_value=engine) as connect,      patch.object(seed_e2e.HASH, 'hash', return_value='mocked-hash'),      patch.object(seed_e2e, 'create_admin', return_value=True) as create:
     try:
         seed_e2e.main()
     except RuntimeError as exc:
-        if case!='assets' or str(exc)!='Unexpected business data' or create.called or connection.execute.call_count!=1:
+        expected = 'Unexpected business data' if case=='assets' else 'Unexpected global limit'
+        if case not in ('assets','missing','changed','extra') or str(exc)!=expected or create.called or connection.execute.call_count!=1:
             raise
+        if case in ('missing','changed','extra'):
+            try:
+                seed_e2e.cleanup(connection, ['admin','member','marker'], {})
+            except RuntimeError as guard:
+                if str(guard)!='Unexpected global limit' or connection.execute.call_count!=1:
+                    raise
+            else:
+                raise RuntimeError('cleanup accepted unexpected global limit')
     except ValueError:
         if case == 'safe' or connect.called or engine.begin.called or create.called:
             raise RuntimeError('unsafe guard behavior')
@@ -44,7 +56,9 @@ with patch.object(seed_e2e.subprocess, 'check_output', side_effect=['a123', json
 
 
 @pytest.mark.parametrize("optimized", [False, True])
-@pytest.mark.parametrize("case", ["project", "database", "port", "assets", "safe"])
+@pytest.mark.parametrize(
+    "case", ["project", "database", "port", "assets", "safe", "missing", "changed", "extra"]
+)
 def test_seed_guard_before_database_changes(optimized, case):
     args = [sys.executable] + (["-O"] if optimized else []) + ["-c", PROGRAM, case]
     result = subprocess.run(args, capture_output=True, timeout=15)
@@ -58,6 +72,7 @@ def test_cleanup_verifies_all_business_rows_before_deletion(monkeypatch, case):
     from tests import seed_e2e
 
     conn = MagicMock()
+    conn.scalars.return_value.all.return_value = [bytes(32)]
     owner = ["admin", "member", "marker"]
     monkeypatch.setattr(seed_e2e, "ownership", lambda _: owner)
     rows, audits = MagicMock(), MagicMock()

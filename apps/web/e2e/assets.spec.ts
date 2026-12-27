@@ -68,6 +68,7 @@ test('registration, detail, concurrent edit and explicit re-edit', async ({
   await page.getByLabel('資産名', { exact: true }).fill('開発用ノートPC');
   await page.getByLabel('カテゴリ', { exact: true }).fill('端末');
   await page.getByLabel('備考', { exact: true }).fill('会議室 A\n共用');
+  await page.getByLabel('メーカー', { exact: true }).fill('架空製作所');
   const created = page.waitForResponse(
     (r) =>
       r.request().method() === 'POST' && new URL(r.url()).pathname === path,
@@ -83,19 +84,36 @@ test('registration, detail, concurrent edit and explicit re-edit', async ({
   );
   await page.getByRole('link', { name: '編集' }).click();
   await page.getByLabel('カテゴリ', { exact: true }).fill('PC');
+  await page.getByLabel('メーカー', { exact: true }).fill('—');
   await page.getByRole('button', { name: '保存' }).click();
   await expect(page.getByText('PC', { exact: true })).toBeVisible();
   await second.getByLabel('資産名', { exact: true }).fill('訂正した端末');
+  await second.getByLabel('メーカー', { exact: true }).fill('　');
   await second.getByRole('button', { name: '保存' }).click();
   await second.getByRole('button', { name: '最新の内容を取得' }).click();
   await expect(
-    second.getByRole('cell', { name: 'PC', exact: true }),
+    second.getByRole('cell', { name: '「PC」', exact: true }),
   ).toBeVisible();
+  const maker = second
+    .getByRole('row')
+    .filter({ has: second.getByRole('rowheader', { name: 'メーカー' }) });
+  await expect(maker.getByRole('cell')).toHaveText(['未設定', '「—」']);
   await second.getByRole('button', { name: '最新の版を基に再編集' }).click();
+  await expect(second.getByLabel('メーカー', { exact: true })).toHaveValue(
+    '　',
+  );
   await expect(second.getByLabel('カテゴリ', { exact: true })).toHaveValue(
     'PC',
   );
+  const updated = second.waitForResponse(
+    (r) =>
+      r.request().method() === 'PATCH' &&
+      new URL(r.url()).pathname === path + '/' + row.id,
+  );
   await second.getByRole('button', { name: '保存' }).click();
+  const saved = await updated;
+  expect(saved.request().postDataJSON().manufacturer).toBeNull();
+  expect((await saved.json()).manufacturer).toBeNull();
   await expect(
     second.getByRole('heading', { name: '訂正した端末' }),
   ).toBeVisible();
@@ -347,4 +365,74 @@ test('missed broadcast and navigation queued during another tab lock', async ({
   await expect(page.getByText('資産はまだ登録されていません。')).toBeVisible();
   expect(urls.length).toBeGreaterThan(0);
   expect(urls.every((u) => !u.searchParams.has('q'))).toBe(true);
+});
+
+for (const status of [401, 503]) {
+  test(
+    'restoration final identity response ' + status,
+    async ({ page, users }) => {
+      await login(page, users.password);
+      await seed(page, users.assets, 1);
+      await page.getByRole('searchbox').fill('EQ-001');
+      await page.getByRole('button', { name: '検索', exact: true }).click();
+      await expect(page.getByText('EQ-001')).toBeVisible();
+      const urls = observe(page);
+      const { csrf_token } = await (
+        await page.request.get('/api/v1/auth/csrf')
+      ).json();
+      let reads = 0;
+      await page.route('**/api/v1/auth/me', async (route) => {
+        if (++reads !== 2) return route.continue();
+        if (status === 503) return route.fulfill({ status, json: {} });
+        const logout = await page.request.post('/api/v1/auth/logout', {
+          headers: {
+            Origin: new URL(page.url()).origin,
+            'X-CSRF-Token': csrf_token,
+          },
+          data: {},
+        });
+        expect(logout.status()).toBe(204);
+        const response = await route.fetch();
+        expect(response.status()).toBe(401);
+        await route.fulfill({ response });
+      });
+      await page.evaluate(() =>
+        window.dispatchEvent(new PageTransitionEvent('pageshow')),
+      );
+      if (status === 401) {
+        await expect(
+          page.getByRole('heading', { name: 'ログイン' }),
+        ).toBeVisible();
+        await expect(page.getByText('再試行')).toHaveCount(0);
+      } else {
+        await expect(page.getByText('再試行')).toBeVisible();
+        await expect(
+          page.getByRole('heading', { name: 'ログイン' }),
+        ).toHaveCount(0);
+      }
+      expect(reads).toBe(2);
+      expect(urls).toHaveLength(0);
+      await expect(page.getByText('EQ-001')).toHaveCount(0);
+      expect(new URL(page.url()).hash).toBe(list);
+    },
+  );
+}
+test('form boundaries and error description', async ({ page, users }) => {
+  await login(page, users.password);
+  await expect(page.getByRole('combobox')).toHaveCSS(
+    'border-top-color',
+    'rgb(112, 134, 154)',
+  );
+  await page.getByRole('link', { name: '資産登録' }).click();
+  const code = page.getByLabel('管理番号', { exact: true });
+  for (const control of [code, page.getByLabel('備考', { exact: true })])
+    await expect(control).toHaveCSS('border-top-color', 'rgb(112, 134, 154)');
+  await page.keyboard.press('Tab');
+  await expect(code).toBeFocused();
+  await expect(code).toHaveCSS('outline-color', 'rgb(26, 113, 204)');
+  await expect(code).toHaveCSS('outline-width', '3px');
+  await page.getByRole('button', { name: '保存' }).click();
+  await expect(code).toHaveCSS('border-top-color', 'rgb(173, 55, 55)');
+  await expect(code).toHaveAccessibleDescription(/管理番号を入力してください/);
+  await expect(code).toBeFocused();
 });

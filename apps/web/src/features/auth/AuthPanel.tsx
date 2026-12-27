@@ -54,6 +54,12 @@ export function AuthPanel() {
     setState(view ? 'signed-in' : 'signed-out');
   }, []);
 
+  const signedOut = useCallback(() => {
+    discardSearch();
+    show();
+    setMessage('');
+  }, [show]);
+
   const run = useCallback(
     async (
       operation: (signal: AbortSignal, live: () => boolean) => Promise<void>,
@@ -238,10 +244,8 @@ export function AuthPanel() {
         if (data) channel.current?.postMessage('changed');
         const view = await snapshot(signal);
         if (live()) {
-          if (
-            data &&
-            (!view || data.session_epoch !== view.identity.session_epoch)
-          )
+          if (!view) return signedOut();
+          if (data && data.session_epoch !== view.identity.session_epoch)
             throw new Error('Session changed');
           history.replaceState(null, '', list);
           show(view);
@@ -271,7 +275,8 @@ export function AuthPanel() {
     void run(async (signal, live) => {
       const view = await snapshot(signal);
       if (!live()) return;
-      if (!view || !sameSession(displayed, view)) {
+      if (!view) return signedOut();
+      if (!sameSession(displayed, view)) {
         show();
         setState('unavailable');
         setMessage('認証状態が変更されました。状態を再確認してください。');
@@ -441,7 +446,9 @@ export function AuthPanel() {
               </form>
             </div>
           ) : (
-            <Assets access={{ ...route, view: session, navigate, refresh }} />
+            <Assets
+              access={{ ...route, view: session, navigate, refresh, signedOut }}
+            />
           )}
         </div>
       )}

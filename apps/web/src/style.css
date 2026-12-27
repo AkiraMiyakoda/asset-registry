@@ -149,6 +149,7 @@ textarea,
 input,
 select,
 textarea {
+  border-color: #70869a;
   display: block;
   width: 100%;
   margin-top: 6px;

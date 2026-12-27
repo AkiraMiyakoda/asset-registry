@@ -4,6 +4,7 @@ import { api } from '../../api/client';
 import type { Access } from '../auth/session';
 import {
   changes,
+  normalize,
   fields,
   labels,
   limits,
@@ -21,6 +22,10 @@ type Values = Record<Field, string>;
 function valuesOf(row?: Asset): Values {
   return Object.fromEntries(fields.map((k) => [k, row?.[k] ?? ''])) as Values;
 }
+function comparison(value: string | null) {
+  return value === null ? <em>未設定</em> : <>「{value}」</>;
+}
+
 export function AssetForm({
   access,
   asset,
@@ -216,9 +221,9 @@ export function AssetForm({
                     .filter((k) => k !== 'asset_code')
                     .map((k) => (
                       <tr key={k}>
-                        <th>{labels[k]}</th>
-                        <td>{values[k] || '—'}</td>
-                        <td>{latest[k] ?? '—'}</td>
+                        <th scope="row">{labels[k]}</th>
+                        <td>{comparison(normalize(k, values[k]))}</td>
+                        <td>{comparison(latest[k])}</td>
                       </tr>
                     ))}
                 </tbody>

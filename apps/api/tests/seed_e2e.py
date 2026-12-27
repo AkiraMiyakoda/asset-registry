@@ -9,6 +9,7 @@ from pathlib import Path
 from sqlalchemy import Engine, text
 
 from app.auth.security import HASH
+from app.auth.service import GLOBAL_KEY
 from app.cli.bootstrap_admin import create_admin
 from app.persistence.database import DatabaseSettings, create_database_engine
 
@@ -82,7 +83,16 @@ def ownership(conn):
     return [users[0].id, users[1].id, markers[0].id]
 
 
+def verify_global_limit(conn):
+    keys = conn.scalars(
+        text("SELECT subject_key FROM asset_registry.login_limits WHERE scope='global'")
+    ).all()
+    if keys != [GLOBAL_KEY]:
+        raise RuntimeError("Unexpected global limit")
+
+
 def cleanup(conn, owner, expected):
+    verify_global_limit(conn)
     if ownership(conn) != owner:
         raise RuntimeError("E2E owner changed")
     actual = dict(
@@ -108,7 +118,10 @@ def cleanup(conn, owner, expected):
     conn.execute(text("DELETE FROM asset_registry.login_limits WHERE scope <> 'global'"))
     if (
         conn.execute(
-            text("UPDATE asset_registry.login_limits SET attempts=0 WHERE scope='global'")
+            text(
+                "UPDATE asset_registry.login_limits SET attempts=0 WHERE scope='global' AND subject_key=:key"
+            ),
+            {"key": GLOBAL_KEY},
         ).rowcount
         != 1
     ):
@@ -140,6 +153,7 @@ def main():
                     json.loads(os.environ["TEST_E2E_ASSETS"]),
                 )
                 return
+            verify_global_limit(conn)
             if conn.scalar(
                 text("""SELECT EXISTS(SELECT FROM asset_registry.assets)
                OR EXISTS(SELECT FROM asset_registry.audit_logs) OR EXISTS(SELECT FROM asset_registry.users)

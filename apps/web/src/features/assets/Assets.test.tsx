@@ -49,6 +49,7 @@ function mount(
   reply: (r: Request) => Response | Promise<Response>,
   role = 'ADMIN',
   saved: string | null = epoch,
+  identityRead?: (index: number) => Response | undefined,
 ) {
   history.replaceState(saved ? { session_epoch: saved } : null, '', hash);
   const identity = {
@@ -62,12 +63,16 @@ function mount(
       request: (_lock: string, _options: unknown, run: () => unknown) => run(),
     },
   });
+  let reads = 0;
   vi.stubGlobal('fetch', async (r: Request) => {
     const path = new URL(r.url).pathname;
-    if (path.endsWith('/me'))
+    if (path.endsWith('/me')) {
+      const override = identityRead?.(++reads);
+      if (override) return override;
       return identity.session_epoch === 'expired'
         ? Response.json({}, { status: 401 })
         : Response.json(identity);
+    }
     if (path.endsWith('/csrf')) return Response.json({ csrf_token: 'test' });
     requests.push(r);
     return reply(r);
@@ -385,3 +390,75 @@ it.each(['AVAILABLE', 'ON_LOAN', 'RETIRED', 'MAINTENANCE'])(
     expect(screen.queryByRole('combobox')).toBeNull();
   },
 );
+
+it.each([401, 503, 0])(
+  'classifies final me failure %i before restoration',
+  async (status) => {
+    const { requests } = mount(
+      list + '?q=old',
+      () => Response.json(page),
+      'ADMIN',
+      epoch,
+      (n) => {
+        if (n !== 2) return;
+        if (!status) throw new TypeError('offline');
+        return Response.json({}, { status });
+      },
+    );
+    if (status === 401) {
+      await screen.findByRole('heading', { name: 'ログイン' });
+      expect(screen.queryByText('再試行')).toBeNull();
+    } else {
+      await screen.findByText('再試行');
+      expect(screen.queryByRole('heading', { name: 'ログイン' })).toBeNull();
+    }
+    expect(requests).toHaveLength(0);
+    expect(location.hash).toBe(list);
+  },
+);
+it('stops at the last identity read before asset dispatch on 401', async () => {
+  const { requests } = mount(
+    list,
+    () => Response.json(page),
+    'ADMIN',
+    epoch,
+    (n) => (n === 4 ? Response.json({}, { status: 401 }) : undefined),
+  );
+  await screen.findByRole('heading', { name: 'ログイン' });
+  expect(requests).toHaveLength(0);
+});
+it('distinguishes unset values from literal markers on both sides', async () => {
+  let reads = 0;
+  mount(url + '/edit', (r) =>
+    r.method === 'PATCH'
+      ? Response.json({ code: 'ASSET_VERSION_CONFLICT' }, { status: 409 })
+      : Response.json(
+          ++reads === 1
+            ? row
+            : {
+                ...row,
+                version: 4,
+                model: '—',
+                manufacturer: null,
+                notes: '未設定',
+              },
+        ),
+  );
+  await screen.findByDisplayValue(row.name);
+  change('メーカー', '—');
+  change('型番', '　');
+  fireEvent.click(button('保存'));
+  fireEvent.click(await screen.findByText('最新の内容を取得'));
+  await screen.findByText('最新の版を基に再編集');
+  const cells = (label: string) =>
+    Array.from(
+      screen
+        .getByRole('rowheader', { name: label })
+        .parentElement!.querySelectorAll('td'),
+      (c) => c.textContent,
+    );
+  expect(cells('メーカー')).toEqual(['「—」', '未設定']);
+  expect(cells('型番')).toEqual(['未設定', '「—」']);
+  expect(cells('備考')).toEqual(['未設定', '「未設定」']);
+  expect((input('型番') as HTMLInputElement).value).toBe('　');
+});
