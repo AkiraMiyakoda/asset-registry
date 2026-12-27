@@ -1,6 +1,7 @@
 from alembic import context
 
 from app.auth.tables import metadata
+from app.persistence.assets import assets as assets
 from app.persistence.database import (
     VERSION_SCHEMA,
     DatabaseSettings,

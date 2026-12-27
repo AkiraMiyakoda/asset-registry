@@ -79,6 +79,17 @@ def main():
         with engine.begin() as conn:
             conn.execute(
                 text(
+                    "LOCK TABLE asset_registry.assets, asset_registry.audit_logs IN ACCESS EXCLUSIVE MODE"
+                )
+            )
+            if conn.scalar(
+                text(
+                    "SELECT EXISTS(SELECT FROM asset_registry.assets) OR EXISTS(SELECT FROM asset_registry.audit_logs WHERE target_type='asset')"
+                )
+            ):
+                raise RuntimeError("Unexpected business data")
+            conn.execute(
+                text(
                     "TRUNCATE asset_registry.audit_logs, asset_registry.sessions, asset_registry.users"
                 )
             )

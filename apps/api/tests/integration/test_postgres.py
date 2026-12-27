@@ -55,7 +55,7 @@ def test_roles_and_timeouts(compose, role, expected, create):
 def test_migration_reapply_and_rollback(compose, api):
     db = engine("migration")
     try:
-        assert "0002_auth (head)" in compose(
+        assert "0003_assets (head)" in compose(
             "run", "--rm", "--no-deps", "migrate", "alembic", "current", "--check-heads"
         )
         with db.connect() as conn:

@@ -33,14 +33,21 @@ NEW = "integration-only replacement"
 
 def lock_stores(conn):
     conn.execute(
-        text("""LOCK TABLE asset_registry.users, asset_registry.sessions,
+        text("""LOCK TABLE asset_registry.assets, asset_registry.users, asset_registry.sessions,
         asset_registry.audit_logs, asset_registry.login_limits IN ACCESS EXCLUSIVE MODE""")
     )
     return conn.execute(
-        text("""SELECT 'asset_registry.users'::regclass::oid,
+        text("""SELECT 'asset_registry.assets'::regclass::oid,'asset_registry.users'::regclass::oid,
         'asset_registry.sessions'::regclass::oid, 'asset_registry.audit_logs'::regclass::oid,
         'asset_registry.login_limits'::regclass::oid""")
     ).one()
+
+
+def bootstrap_marker(conn, marker):
+    return conn.execute(
+        text("SELECT target_id,action,target_type FROM asset_registry.audit_logs WHERE id=:marker"),
+        {"marker": marker},
+    ).one_or_none()
 
 
 @contextmanager
@@ -49,7 +56,7 @@ def owned_auth_data(migrator, password_hash):
     with migrator.begin() as conn:
         stores = lock_stores(conn)
         if conn.scalar(
-            text("""SELECT EXISTS(SELECT FROM asset_registry.users)
+            text("""SELECT EXISTS(SELECT FROM asset_registry.assets) OR EXISTS(SELECT FROM asset_registry.users)
             OR EXISTS(SELECT FROM asset_registry.sessions)
             OR EXISTS(SELECT FROM asset_registry.audit_logs)
             OR EXISTS(SELECT FROM asset_registry.login_limits WHERE scope <> 'global' OR attempts<>0)
@@ -82,14 +89,12 @@ def owned_auth_data(migrator, password_hash):
             if (
                 lock_stores(conn) != stores
                 or conn.scalars(text("SELECT id FROM asset_registry.users")).all() != [owner]
-                or not conn.scalar(
+                or conn.scalar(
                     text(
-                        """SELECT EXISTS(SELECT FROM asset_registry.audit_logs
-                        WHERE id=:marker AND target_id=:owner
-                        AND action='auth.bootstrap_admin' AND target_type='user')"""
-                    ),
-                    {"marker": marker, "owner": owner},
+                        "SELECT EXISTS(SELECT FROM asset_registry.assets) OR EXISTS(SELECT FROM asset_registry.audit_logs WHERE target_type='asset')"
+                    )
                 )
+                or bootstrap_marker(conn, marker) != (owner, "auth.bootstrap_admin", "user")
             ):
                 raise RuntimeError("Authentication fixture ownership lost")
             conn.execute(text("DELETE FROM asset_registry.audit_logs"))
@@ -162,7 +167,9 @@ def test_two_sessions_change_password_and_logout(auth_environment):
         assert first_login.status_code == 200
         assert first_login.json()["user"]["role"] == "ADMIN"
         assert "HttpOnly" in first_login.headers["set-cookie"]
-        assert login(second).status_code == 200
+        second_login = login(second)
+        assert second_login.status_code == 200
+        assert first_login.json()["session_epoch"] != second_login.json()["session_epoch"]
         assert login(first).status_code == 409
         first_csrf = first.get("/api/v1/auth/csrf").json()["csrf_token"]
         second_csrf = second.get("/api/v1/auth/csrf").json()["csrf_token"]
@@ -1464,7 +1471,26 @@ def test_owned_lifecycle(compose, phase, monkeypatch):
                         if mutation is None:
                             conn.execute(text("DELETE FROM asset_registry.audit_logs"))
                         else:
-                            conn.execute(text("UPDATE asset_registry.audit_logs SET " + mutation))
+                            # The database now rejects malformed markers. Check that independently,
+                            # then present the same mismatch to the cleanup ownership check.
+                            with pytest.raises(DBAPIError) as rejected, conn.begin_nested():
+                                conn.execute(
+                                    text("UPDATE asset_registry.audit_logs SET " + mutation)
+                                )
+                            assert getattr(rejected.value.orig, "sqlstate", None) == "23514"
+                            original = bootstrap_marker
+
+                            def mismatched(connection, marker):
+                                owner, action, kind = original(connection, marker)
+                                return (
+                                    None if phase == "lost" else owner,
+                                    "auth.login_succeeded"
+                                    if phase in {"action", "both"}
+                                    else action,
+                                    "unknown" if phase in {"type", "both"} else kind,
+                                )
+
+                            monkeypatch.setattr(__name__ + ".bootstrap_marker", mismatched)
                     after_setup = snapshot()
             except RuntimeError as exc:
                 expected = {

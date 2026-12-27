@@ -41,7 +41,7 @@
 | 工程 | 状態・依存 | 成果と判定 |
 | --- | --- | --- |
 | M2-01 設計 | [Issue #15](https://github.com/AkiraMiyakoda/asset-registry/issues/15)。完了（[2026-12-28 人間承認](m2-01-design.md#人間による最終承認)） | [要件対応・契約案](m2-01-design.md)、ADR-0015・0016、[検証計画](test-strategy.md#m2-資産管理の検証計画)。D-05 の資産部分を確定。CSV 詳細は M4 |
-| M2-02 DB・資産 API・監査 | 未着手。管理者の別途指示待ち | 移行、権限、競合、検索、訂正と監査の原子性、待機後・確定前の再認証、Identity の session_epoch、版・Unicode 境界、OpenAPI・生成型・モック、日英 README とホスト・Docker のログ抑止を確認 |
+| M2-02 DB・資産 API・監査 | [Issue #17](https://github.com/AkiraMiyakoda/asset-registry/issues/17)・[自己検証](m2-02-verification.md)。独立レビュー・承認待ち | 移行、権限、競合、検索、訂正と監査の原子性、待機後・確定前の再認証、Identity の session_epoch、版・Unicode 境界、OpenAPI・生成型・モック、日英 README とホスト・Docker のログ抑止を確認 |
 | M2-03 資産画面 | 未着手。M2-02 後 | 両ロールで一覧・詳細、ADMIN の登録・編集、エラー・競合、版・共有入力境界、session_epoch による履歴復元、複数タブ・BFCache・本人切替時の遅着応答破棄を確認 |
 | M2-04 概況・総合検証 | 未着手。M2-03 後 | 集計 API・画面と一覧を照合し、後続への引継ぎを含め M2 全体をレビュー |
 

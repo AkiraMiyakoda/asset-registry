@@ -8,7 +8,9 @@ On December 28, 2026, the maintainer approved completion of **M1-08 and mileston
 
 The Japanese web UI shows API connectivity. With authentication enabled, users can sign in, view their email address and session expiry, change their own password, and sign out. The API returns the current user's profile and records authentication events in the audit log. An interactive CLI creates the initial administrator.
 
-The [M1-06 authorization layer](docs/m1-06-verification.md#人間による最終承認) checks the caller’s role, identity, and the target resource. M1-07 tested authentication and authorization with PostgreSQL and verified that both ADMIN and MEMBER users could sign in, change their own passwords, and sign in again in Chromium. Asset and loan management and the public demo are planned for later milestones. Production HTTPS termination and Safari on physical iOS devices remain unverified.
+The [M1-06 authorization layer](docs/m1-06-verification.md#人間による最終承認) checks the caller’s role, identity, and the target resource. M1-07 tested authentication and authorization with PostgreSQL and verified that both ADMIN and MEMBER users could sign in, change their own passwords, and sign in again in Chromium. The asset UI, loan management and the public demo are planned for later milestones. Production HTTPS termination and Safari on physical iOS devices remain unverified.
+
+With authentication enabled, ADMIN and MEMBER users can list, search, and view assets through the [asset API](docs/openapi.json). Only ADMIN users can register assets or correct basic information. Writes require a same-origin request and a CSRF token. Send the retrieved version when editing and fetch the asset again on conflict. Keep `--no-access-log` when running on the host to keep search terms out of access logs.
 
 The web app uses TypeScript, React, and Vite. The API uses Python and FastAPI. The approved design uses PostgreSQL for storage and Docker Compose for the full local environment.
 
@@ -32,7 +34,7 @@ While the stack is running, check API connectivity in the [web app](http://127.0
 
 The default Compose stack runs database migrations with authentication disabled. Once the API is reachable, the Japanese authentication panel reports that authentication is unavailable.
 
-Follow [Enable authentication](docs/database-development.md#認証を有効にする) to configure three separate keys and the allowed web origin, start the stack with `compose.auth.yaml`, verify that the `0002_auth` migration has been applied, and create the initial administrator via the CLI. Use a browser with Web Locks support over HTTPS or a trusted loopback address such as `http://127.0.0.1:5173`.
+Follow [Enable authentication](docs/database-development.md#認証を有効にする) to configure three separate keys and the allowed web origin, start the stack with `compose.auth.yaml`, verify that the `0003_assets` migration has been applied, and create the initial administrator via the CLI. Use a browser with Web Locks support over HTTPS or a trusted loopback address such as `http://127.0.0.1:5173`.
 
 ## Local development without containers
 
@@ -77,7 +79,7 @@ npm --prefix apps/web ci
 Start the API and web development servers from the repository root in separate terminals.
 
 ```sh
-(cd apps/api && uv run --locked uvicorn app.main:app --host 127.0.0.1 --port 8000)
+(cd apps/api && uv run --locked uvicorn app.main:app --no-access-log --host 127.0.0.1 --port 8000)
 ```
 
 ```sh

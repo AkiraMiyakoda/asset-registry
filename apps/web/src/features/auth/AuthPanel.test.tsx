@@ -17,6 +17,7 @@ const identity = {
     role: 'ADMIN',
     is_active: true,
   },
+  session_epoch: 'a'.repeat(64),
   expires_at: '2026-12-25T05:00:00Z',
 };
 const password = 'test-only long passphrase';
