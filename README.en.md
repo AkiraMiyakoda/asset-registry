@@ -138,3 +138,9 @@ apps/web/node_modules/.bin/playwright install chromium
 ```
 
 The Docker test script creates and cleans up isolated projects. Run `./scripts/test-db.sh fault` for readiness fault tests. See the [test strategy](docs/test-strategy.md), [M1-04 verification record](docs/m1-04-verification.md), and [M1-05 verification record](docs/m1-05-verification.md).
+
+## Additional verification and development priorities for M1-06
+
+The [M1-06 authorization work](https://github.com/AkiraMiyakoda/asset-registry/pull/9) passed the standard regression suite and [all seven required CI checks](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52148617511). Safety restrictions in the AI development tool prevented us from running five additional fault-injection tests. Whether the session expiry test would detect errors under those five conditions remains unverified.
+
+The project maintainer documented this gap and decided to prioritize completing the portfolio as a whole. The existing quality standards and required CI checks remain in place. Final approval of M1-06 is a separate decision for the human maintainer.
