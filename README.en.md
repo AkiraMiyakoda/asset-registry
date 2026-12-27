@@ -1,22 +1,108 @@
 # Asset Registry
 
-[日本語](README.md)
+[日本語 (canonical)](README.md) · [Run locally](#setup-and-development) · [Review findings](docs/reviews/m2-02-summary.md)
 
-Asset Registry is a portfolio project for building a web app and REST API to track equipment, loans, and returns at a fictional small company. It demonstrates AI-assisted software development from requirements and design through testing, review, release, and operations. A human maintainer owns the final decisions.
+Asset Registry is a web application and REST API for managing equipment at a fictional small business. The project documents how AI-driven development is applied from requirements analysis through design, implementation, testing and independent review.
 
-On December 28, 2026, the maintainer approved completion of **M1-08 and milestone M1** after the first independent review. Verification combined an isolated fresh clone on an existing Linux host with GitHub Actions. The maintainer accepted the limitation that installation on a fresh OS remains unverified. [Verification and final approval](docs/m1-08-verification.md#人間による最終承認)
+A human maintainer approves the requirements and design, decides which risks to accept and authorizes completion and merging. Codex compares design options, implements and tests approved changes, and records the results. A separate Codex session independently reviews the changes.
 
-The Japanese web UI shows API connectivity. With authentication enabled, users can sign in, view their email address and session expiry, change their own password, and sign out. The API returns the current user's profile and records authentication events in the audit log. An interactive CLI creates the initial administrator.
+## Progress and quality metrics
 
-The [M1-06 authorization layer](docs/m1-06-verification.md#人間による最終承認) checks the caller’s role, identity, and the target resource. M1-07 tested authentication and authorization with PostgreSQL and verified that both ADMIN and MEMBER users could sign in, change their own passwords, and sign in again in Chromium. Loan management and the public demo are planned for later milestones. Production HTTPS termination and Safari on physical iOS devices remain unverified.
+**M2-02 completed on December 28, 2026.** The authentication UI and asset management API are available. The asset management UI and dashboard are still planned.
 
-[M2-02](docs/m2-02-verification.md#人間による最終承認) added the asset management API. The asset management UI and dashboard are not yet available.
+| Metric at [approval](docs/m2-02-verification.md#人間による最終承認) | Result |
+| --- | ---: |
+| [Accepted architecture decision records (ADRs)](docs/adr/README.md) | 16 |
+| API unit / PostgreSQL integration tests | 170 / 80 |
+| Web unit / Chromium E2E tests | 27 / 9 |
+| **Distinct tests passed** | **286** |
+| API line coverage | 92.99% (981/1,055 lines) |
+| Web line coverage | 96.31% (157/163 lines) |
+| [Required CI checks after merging to main](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52173897691) | 7/7 passed |
 
-With authentication enabled, ADMIN and MEMBER users can list, search, and view assets through the [asset API](docs/openapi.json). Only ADMIN users can register assets or correct basic information. Writes require a same-origin request and a CSRF token. Send the retrieved version when editing and fetch the asset again on conflict. Keep `--no-access-log` when running on the host to keep search terms out of access logs.
+## AI-driven development process
 
-The web app uses TypeScript, React, and Vite. The API uses Python and FastAPI. The approved design uses PostgreSQL for storage and Docker Compose for the full local environment.
+[Specification v0.1.0](docs/specification.md) translates equipment management workflows into functional requirements covering who can do what, nonfunctional requirements such as performance and security, and acceptance criteria.
 
-## Run with Docker Compose
+```mermaid
+flowchart TD
+    A["Human and AI analyze requirements, AI compares options"] --> B["Human approves specification, ADRs and acceptance criteria"]
+    B --> C["Implementation agent writes code and runs tests"]
+    C --> D["Separate AI session reviews the spec, diff and independent results"]
+    D --> E{"Human evaluates findings and risks"}
+    E -->|Changes required| F["Implementation agent reproduces, fixes and retests"]
+    F --> D
+    E -->|Residual risks accepted| G["Human approves completion and merge"]
+    G --> H["Merge after required CI checks pass on the final commit"]
+```
+
+## Responsibilities of the maintainer and AI agents
+
+- **The maintainer** sets priorities and acceptance criteria, evaluates review findings and decides whether further changes are required.
+- **Codex in the implementation session** compares technical options, writes code and automated tests, and documents verification results and limitations.
+- **Codex in a separate review session** checks a specific commit against the specification and compares independent measurements with the implementation report.
+
+## Technical decisions and case studies
+
+### Asset editing and concurrency testing
+
+For FR-006, the [design](docs/m2-01-design.md) requires the API to reject edits based on a stale version. [Issue #17](https://github.com/AkiraMiyakoda/asset-registry/issues/17) records the acceptance criteria. [PR #18](https://github.com/AkiraMiyakoda/asset-registry/pull/18) documents implementation, testing, corrections and final approval.
+
+The [original test](docs/m2-02-verification.md#初回実装時の記録と再確認) passed [CI](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52169041974). An [independent review](docs/reviews/m2-02-summary.md) found that a wait on an unrelated PostgreSQL connection could satisfy the test. The revised test captures both backend process IDs for each operation and verifies that the first connection blocks the second before releasing the first.
+
+### Design and review decisions
+
+- During the [asset design review](docs/reviews/m2-01-summary.md), the maintainer requested both required fixes and both optional improvements. After the second review, the maintainer [adopted ADRs 0015 and 0016](docs/m2-01-design.md#人間による最終承認).
+- For M2-02, the implementation session [addressed and retested all four findings](docs/m2-02-review-01-response.md). The second independent review confirmed all four fixes. The maintainer [decided that no further changes or third review were needed](docs/m2-02-verification.md#人間による最終承認).
+- The [database readiness analysis](docs/adr/0011-readiness-probe.md) records the alternatives considered and the reasons for rejecting them.
+
+### Design choices and verification results
+
+| Problem | Design | Observed result and evidence |
+| --- | --- | --- |
+| A stalled database can leave a readiness check running | [Isolate DB access in a child process](docs/adr/0011-readiness-probe.md). Up to 16 requests per worker share one active probe | [Fault tests](docs/development-log-2026-12-23.md) returned 200 for all 12 concurrent checks on a healthy DB. When an established connection stalled, all 12 returned 503 within 4.136 seconds. Checks returned 200 after recovery |
+| A read could use stale permissions after a demotion | [Reauthenticate after taking a shared lock](docs/adr/0014-authorization.md). Keep response data selection and the final session check in one transaction | [Isolated route tests](docs/m1-06-review-response.md) returned 401 if demotion committed first. If the read acquired the lock first, demotion waited and the next request returned 401 |
+| Duplicate asset codes and lost edits | [Enforce uniqueness after normalization, lock rows and compare versions](docs/adr/0015-asset-model.md) | [Observed database waits](docs/reviews/m2-02-summary.md). Creates returned 201 and 409, edits 200 and 409. One asset remained at version 2 |
+| An asset change could survive a failed audit write | [Commit the change and audit entry together](docs/adr/0016-asset-api-audit.md) | [Tests that triggered a DB error during auditing](apps/api/tests/integration/test_assets.py) returned 503 for both create and edit. Assets and audit records stayed unchanged |
+| Test cleanup could delete some data before checking ownership | Lock five tables in a dedicated test DB, verify ownership and clean up in one transaction | [Cleanup tests](docs/m2-02-review-01-response.md) observed zero deletes on ownership mismatch. All five tables matched their pre-cleanup contents after a late exception |
+| API and web types can drift apart | [Use OpenAPI as the contract](docs/adr/0006-api-contract.md) and [compare](scripts/check-contract.sh) FastAPI output and regenerated TypeScript types with the checked-in files | The [post-merge API contract check](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52173897691) found no differences in either file |
+
+## Architecture and stack
+
+The system is a [modular monolith](docs/architecture.md) for a single organization. The web app and API build separately. Docker Compose runs the local stack.
+
+- **Web** — React, TypeScript and Vite. Vite proxies same-origin API requests in development.
+- **API** — Python, FastAPI and SQLAlchemy Core. The API enforces roles and permissions.
+- **Database** — PostgreSQL 18 and Alembic. Separate migration and runtime roles [limit the columns the API can update](docs/database-development.md).
+
+## Features and roadmap
+
+The [development plan](docs/development-plan.md) records completion of [M1](docs/m1-08-verification.md#人間による最終承認), M2-01 and M2-02.
+
+- **Authentication UI and API** — The Japanese UI shows API connectivity and lets users sign in, check their email address and session expiry, change their password and sign out. An interactive CLI creates the initial administrator. The API audits authentication events.
+- **Asset management API** — Authenticated ADMIN and MEMBER users can [list, search and view assets](docs/openapi.json). Only ADMIN users can register assets and correct basic information. Writes require a same-origin request and a CSRF token. Send the retrieved `version` when editing and fetch the asset again on conflict.
+- **Planned work** — The asset UI follows in M2-03, the dashboard in M2-04, loans, returns and user management in M3, audit browsing and CSV in M4, and performance and backup restoration tests in M5. A public demo is also planned.
+
+## Testing strategy and quality gates
+
+The [test strategy](docs/test-strategy.md) uses pytest and Vitest for input boundaries, PostgreSQL for constraints, concurrency and rollback, and Playwright with Chromium for [authentication flows](docs/m1-07-verification.md). The 250 API tests already include the 80 integration tests. Running them in a separate job does not increase the total.
+
+The seven required checks are Web quality, API quality, PostgreSQL integration, Chromium E2E, API contract, Dependency audit and Secret scan. Minimum line coverage is 80% for the API and 70% for the web app. Counts and coverage alone cannot establish whether a race occurred or whether a test expected the right outcome.
+
+## Verification limits and residual risks
+
+The maintainer kept the quality gates in place and weighed the benefit of more testing against completing the portfolio. The accepted limits include the following.
+
+- **[M106-05](docs/reviews/m1-06-summary.md) ([maintainer decision](docs/m1-06-verification.md#人間による最終承認))** — Resolved through code review and standard regression tests. AI tool safety restrictions prevented five additional fault-injection tests. Whether the session expiry test detects errors under those conditions remains unknown.
+- **[M107-01](docs/reviews/m1-07-summary.md)** — The recorded session lifetime was 12 hours and profile reads did not extend it. Tests did not wait 12 hours or independently establish that session creation fell between database timestamps taken before and after login. The latter finding is Low, Accepted, with the improvement still outstanding.
+- **[Environment and operations](docs/m1-08-verification.md)** — Verification used an isolated clone on an existing Linux host and GitHub Actions. A fresh OS, shared libraries on minimal Linux, production-like HTTPS, multiple workers, sustained load, Safari and physical iOS devices remain unverified.
+- **[Asset API boundaries](docs/m2-02-verification.md#境界と引継ぎ)** — Time can pass between the final session check and commit. A single SQL statement returns the count and items, but separate pages can reflect intervening changes.
+
+## Setup and development
+
+The default Compose stack lets you check API connectivity. Continue through “Try authentication” to use the asset API.
+
+### Run with Docker Compose
 
 Install Docker Engine and Compose. The setup guide uses `python3` to create the initial configuration and `openssl` to generate authentication keys.
 
@@ -32,13 +118,18 @@ The web app binds to loopback on port 5173 by default. Set `WEB_PORT` in `.env` 
 
 While the stack is running, check API connectivity in the [web app](http://127.0.0.1:5173). If you change the port, update the URL and `AUTH_ORIGIN` accordingly. Stop with `docker compose stop` and restart the same configuration with `docker compose up -d --no-build --wait`.
 
-### Try authentication
+#### Try authentication
 
 The default Compose stack runs database migrations with authentication disabled. Once the API is reachable, the Japanese authentication panel reports that authentication is unavailable.
 
 Follow [Enable authentication](docs/database-development.md#認証を有効にする) to configure three separate keys and the allowed web origin, start the stack with `compose.auth.yaml`, verify that the `0003_assets` migration has been applied, and create the initial administrator via the CLI. Use a browser with Web Locks support over HTTPS or a trusted loopback address such as `http://127.0.0.1:5173`.
 
-## Local development without containers
+<details>
+<summary>Develop on the host (pinned runtimes, startup, build and contract checks)</summary>
+
+Keep `--no-access-log` when running on the host to prevent search terms from appearing in access logs.
+
+### Local development without containers
 
 These commands run the web app and API independently for frontend work. Without database settings, `/healthz` stays available and `/readyz` reports unavailable.
 
@@ -54,7 +145,7 @@ npm --version   # 11.21.3
 
 If npm reports `EBADENGINE`, compare its `Actual` versions with the values above. Select the same versions in each terminal used to run web commands.
 
-### Install Python
+#### Install Python
 
 On Linux x86_64 with glibc, extract `uv-x86_64-unknown-linux-gnu.tar.gz` from [uv 0.13.9](https://github.com/astral-sh/uv/releases/tag/0.13.9) and prepend the directory containing `uv` to PATH.
 
@@ -99,7 +190,7 @@ The health check returns `{"status":"ok"}` and the OpenAPI endpoint returns JSON
 
 The API starts with its OpenAPI JSON endpoint enabled. Set `ASSET_REGISTRY_OPENAPI_ENABLED=false` in the API process environment to disable it. [The example file](apps/api/.env.example) documents the setting.
 
-### Type checking and build
+#### Type checking and build
 
 ```sh
 npm --prefix apps/web run typecheck
@@ -108,7 +199,7 @@ npm --prefix apps/web run build
 
 Run `npm --prefix apps/web run check` to run both type checking and the build. The build writes to `apps/web/dist/`. To serve the build outside Vite development, route `/healthz` and paths under `/api/v1` to the API at the same origin.
 
-### OpenAPI contract
+#### OpenAPI contract
 
 To compare the [canonical contract](docs/openapi.json) with the implementation, run the following from the repository root. The server can be stopped. The generator sorts JSON keys, and `diff` prints nothing when the files agree.
 
@@ -120,24 +211,14 @@ contract=$(mktemp)
 
 For an intentional contract change, inspect the diff, then run `cp "$contract" docs/openapi.json` to update the contract and review it with the implementation.
 
-## Project documents
-
-- [System specification (Japanese)](docs/specification.md)
-- [Development plan (Japanese)](docs/development-plan.md)
-- [Contribution guide (Japanese)](CONTRIBUTING.md)
-- [AI development policy (Japanese)](docs/ai-development-policy.md)
-- [Test strategy (Japanese)](docs/test-strategy.md)
-- [Architecture](docs/architecture.md)
-- [Architecture decision records](docs/adr/README.md)
-- [M1-03 review and verification limits](docs/m1-03-review-response.md#未検証事項の引き継ぎ)
-
-## License
-
-The project source is licensed under the [MIT License](LICENSE). [Third-party licenses](docs/third-party-licenses.md) are recorded separately.
+</details>
 
 ## Quality checks
 
-Install dependencies with the pinned toolchains and lockfiles above. The [M1-04 quality, automated testing and CI foundation](docs/m1-04-review-response.md#第2回独立レビューと最終承認) is complete. Run the checks below locally or in CI. The API coverage check combines unit and integration tests against isolated PostgreSQL.
+<details>
+<summary>Show prerequisites and check commands</summary>
+
+Install dependencies with the pinned toolchains and lockfiles in the host development instructions. The [M1-04 quality, automated testing and CI foundation](docs/m1-04-review-response.md#第2回独立レビューと最終承認) is complete. Run the checks below locally or in CI. The API coverage check combines unit and integration tests against isolated PostgreSQL.
 
 Database tests require Docker Compose, Bash, `python3` and `setsid`. Run E2E tests on a Linux host that can launch the Chromium build downloaded below.
 
@@ -157,12 +238,22 @@ apps/web/node_modules/.bin/playwright install chromium
 
 The Docker test script creates and cleans up isolated projects. Run `./scripts/test-db.sh fault` for readiness fault tests. See the [test strategy](docs/test-strategy.md), [M1-04 verification record](docs/m1-04-verification.md), and [M1-05 verification record](docs/m1-05-verification.md).
 
-## Additional verification and development priorities for M1-06
+</details>
 
-The [M1-06 authorization work](https://github.com/AkiraMiyakoda/asset-registry/pull/9) passed the standard regression suite and [all seven required CI checks](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52148617511). Safety restrictions in the AI development tool prevented us from running five additional fault-injection tests. Whether the session expiry test would detect errors under those five conditions remains unverified.
+## Project documents
 
-The maintainer prioritized completing the portfolio as a whole while retaining the existing quality standards and required CI checks. The verification gap accepted at [M1-06 final approval](docs/m1-06-verification.md#人間による最終承認) remains in M1-07.
+- [System specification (Japanese)](docs/specification.md)
+- [Development plan (Japanese)](docs/development-plan.md)
+- [Contribution guide (Japanese)](CONTRIBUTING.md)
+- [AI development policy (Japanese)](docs/ai-development-policy.md)
+- [Test strategy (Japanese)](docs/test-strategy.md)
+- [Architecture](docs/architecture.md)
+- [Architecture decision records](docs/adr/README.md)
+- [M1-03 review and verification limits](docs/m1-03-review-response.md#未検証事項の引き継ぎ)
+- [Development workflow](docs/development-workflow.md)
+- [M2-02 development log](docs/development-log-2026-12-28.md#m2-02-資産管理-api)
+- [Both rounds of independent review](docs/reviews/m2-02-summary.md)
 
-## Scope of M1-07 verification
+## License
 
-The tests confirmed that the recorded expiry time is 12 hours after session creation and that reading the current user’s profile does not extend the expiry. They did not wait 12 hours or check whether the creation time fell between database timestamps taken immediately before and after login. The maintainer accepted the latter gap as [M107-01 (Low)](docs/reviews/m1-07-summary.md). Its status is Accepted. The test improvement remains unimplemented.
+The project source is licensed under the [MIT License](LICENSE). [Third-party licenses](docs/third-party-licenses.md) are recorded separately.
