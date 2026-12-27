@@ -1,22 +1,108 @@
 # Asset Registry
 
-[English](README.en.md)
+日本語（正本） · [English](README.en.md) · [起動手順](#起動と開発) · [レビュー結果](docs/reviews/m2-02-summary.md)
 
-Asset Registry は、架空の小規模企業で備品の管理と貸出・返却を行う Web アプリケーションと REST API を題材にしたポートフォリオです。要求分析、設計、テスト、レビュー、リリース、運用を通じて、AI を活用したソフトウェア開発の進め方を示します。最終判断は人間の管理者が担います。
+Asset Registry は、架空の小規模企業の備品を管理する Web アプリケーションと REST API です。要求分析から設計、実装、テスト、独立レビューまでの各工程で、AI 駆動開発をどのように実践したかを記録することを目的としています。
 
-2026年12月28日、プロジェクト管理者は第1回独立レビューを確認し、**M1-08 と M1 全体の完了**を承認しました。既存 Linux 上の隔離した新規 clone と GitHub Actions で開発基盤を検証しました。新規 OS での導入は未検証で、管理者はこの制約を受容しています。[検証結果と最終承認](docs/m1-08-verification.md#人間による最終承認)
+人間のプロジェクト管理者が要求と設計を承認し、リスクの受容、開発工程の完了、マージの可否を判断します。Codex は設計案の比較、承認範囲内の実装とテスト、検証結果の記録を担当します。独立レビューは、実装とは別の Codex セッションで行います。
 
-日本語の Web 画面で API の接続状態を確認できます。認証を有効にすると、ログイン、本人のメールアドレスとセッション有効期限の確認、本人によるパスワード変更、ログアウトができます。API はログイン中の本人情報を返し、認証イベントを監査ログに記録します。初期管理者は対話式 CLI で作成します。
+## 開発状況と品質実績
 
-[M1-06 の共通認可基盤](docs/m1-06-verification.md#人間による最終承認)はロール・本人性・対象リソースに基づいて操作を判定します。M1-07 では実 PostgreSQL で認証・認可を検証し、Chromium で ADMIN と MEMBER のログイン、本人パスワード変更、再認証を確認しました。貸出管理と公開デモは後続の予定です。本番相当の HTTPS 終端や Safari・iOS 実機での動作は未検証です。
+**2026年12月28日、M2-02 完了。** 認証画面と資産管理 API を実装済みです。資産管理画面とダッシュボードは未実装です。
 
-[M2-02](docs/m2-02-verification.md#人間による最終承認) で資産管理 API を実装しました。資産管理画面とダッシュボードは未実装です。
+| [承認時点](docs/m2-02-verification.md#人間による最終承認)の指標 | 実績 |
+| --- | ---: |
+| [採択済みの設計判断記録（ADR）](docs/adr/README.md) | 16件 |
+| API 単体 / PostgreSQL 統合 | 170件 / 80件 |
+| Web 単体 / Chromium E2E | 27件 / 9件 |
+| **重複を除いた成功件数** | **286件** |
+| API 行カバレッジ | 92.99%（981/1,055行） |
+| Web 行カバレッジ | 96.31%（157/163行） |
+| [main マージ後の必須 CI](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52173897691) | 7/7 成功 |
 
-認証を有効にすると、[資産 API](docs/openapi.json) で ADMIN と MEMBER が一覧・検索・詳細を利用できます。登録と基本情報の訂正は ADMIN 専用です。変更には同一オリジンと CSRF トークンが必要です。編集時は取得した version を指定し、競合時は再取得してください。検索語をアクセスログに残さないため、ホスト起動でも `--no-access-log` を維持してください。
+## AI 駆動開発のプロセス
 
-Web は TypeScript・React・Vite、API は Python・FastAPI を使用します。採択済みの設計では、データベースに PostgreSQL、開発環境全体の構成に Docker Compose を使用します。
+備品管理の業務を整理し、誰が何を操作できるかを機能要求に、性能や安全性を非機能要求に分けて、受入基準とともに[仕様書 v0.1.0](docs/specification.md) にまとめました。
 
-## Docker Compose で起動
+```mermaid
+flowchart TD
+    A["人間と AI が要求を整理し、AI が選択肢を比較"] --> B["人間が仕様・設計判断・受入条件を承認"]
+    B --> C["実装担当 AI がコードとテストを作成し、自己検証"]
+    C --> D["別セッションの AI が仕様・差分・実測を独立レビュー"]
+    D --> E{"人間が指摘とリスクを評価"}
+    E -->|修正が必要| F["実装担当 AI が再現・修正・再検証"]
+    F --> D
+    E -->|残存リスクを受容| G["人間が完了とマージを承認"]
+    G --> H["最終コミットの必須 CI 成功を確認してマージ"]
+```
+
+## 人間と AI の役割分担
+
+- **プロジェクト管理者**は要求の優先順位と受入基準を決め、レビュー指摘を評価して追加修正の要否を判断します。
+- **実装担当の Codex** は技術的な選択肢を比較し、コードと自動テストを作成して、検証結果と制約を記録します。
+- **独立レビュー担当の Codex** は対象コミットを固定し、仕様への適合性を確認して、独立した実測値と実装担当の報告を照合します。
+
+## 技術的な設計判断・課題解決事例
+
+### 資産編集と競合試験
+
+FR-006「資産詳細・編集」では、古い版に基づく更新を API で拒否する[設計](docs/m2-01-design.md)を採用しました。[Issue #17](https://github.com/AkiraMiyakoda/asset-registry/issues/17) に受入条件を、[PR #18](https://github.com/AkiraMiyakoda/asset-registry/pull/18) に実装、試験、修正、最終承認の経緯を記録しています。
+
+[修正前の試験](docs/m2-02-verification.md#初回実装時の記録と再確認)は [CI](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52169041974) に合格しましたが、[独立レビュー](docs/reviews/m2-02-summary.md)で、無関係な PostgreSQL 接続の待機でも判定条件を満たすことが分かりました。修正後は操作ごとに両接続のバックエンドプロセス ID を取得し、先行接続が後続接続を待機させていることを確認してから先行処理を再開します。
+
+### 設計とレビューでの判断
+
+- [資産設計のレビュー](docs/reviews/m2-01-summary.md)では、管理者が必須2件と任意2件の全件対応を選び、第2回レビュー後に [ADR-0015・0016 を採択](docs/m2-01-design.md#人間による最終承認)しました。
+- M2-02 では、実装担当が第1回の指摘4件を[修正・再検証](docs/m2-02-review-01-response.md)し、第2回独立レビューで全件の解消を確認しました。管理者は[追加修正と第3回レビューは不要と判断](docs/m2-02-verification.md#人間による最終承認)しました。
+- [DB 障害時の準備確認に関する設計比較](docs/adr/0011-readiness-probe.md)には、検討した代替案と採用しなかった理由を記録しています。
+
+### 設計と検証結果
+
+| 課題 | 採択した設計 | 検証結果と証跡 |
+| --- | --- | --- |
+| DB が応答せず、準備確認の処理が残る | [子プロセスで DB 接続を分離](docs/adr/0011-readiness-probe.md)。1ワーカーで最大16要求が実行中の結果を共有 | [実障害試験](docs/development-log-2026-12-23.md)で正常時は12並行すべて200。接続後の無応答では12件が最大4.136秒で503、復旧後は200 |
+| 読み取り中に利用者が降格し、古い権限でデータを取得できる | [共有ロック取得後に再認証](docs/adr/0014-authorization.md)。応答値の確定と終了時の再確認まで同じトランザクションで処理 | [隔離ルートの競合試験](docs/m1-06-review-response.md)で降格が先なら401。読み取りが先なら降格が待機し、次の要求が401 |
+| 管理番号の二重登録と古い版による上書き | [正規化後の一意制約、行ロックと版照合](docs/adr/0015-asset-model.md)を併用 | [実 DB の待機を確認](docs/reviews/m2-02-summary.md)。登録は201と409、編集は200と409。資産は1件、版は2 |
+| 監査の書き込みに失敗して資産変更だけが残る | [資産変更と監査追加を同一トランザクションにまとめる](docs/adr/0016-asset-api-audit.md) | [監査処理で DB エラーを起こす試験](apps/api/tests/integration/test_assets.py)で503を確認。登録・編集とも資産と監査は変更前のまま |
+| 試験終了時、所有確認前に一部のデータが削除される | 専用の隔離 DB で5表をロックし、所有確認後に一括回収 | [回収試験](docs/m2-02-review-01-response.md)で所有不一致時は削除0回。削除後の例外でも5表すべてが回収直前と一致 |
+| API と Web の型が別々に変わる | [OpenAPI を正本](docs/adr/0006-api-contract.md)とし、FastAPI の出力と TypeScript 生成型を[差分検査](scripts/check-contract.sh) | [マージ後の API contract](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52173897691) で両方とも差分なし |
+
+## アーキテクチャと技術スタック
+
+単一組織向けの[モジュール化モノリス](docs/architecture.md)です。Web と API は個別にビルドし、ローカルでは Docker Compose で構成します。
+
+- **Web** — React、TypeScript、Vite。開発時は Vite が同一オリジンの API 要求を転送します。
+- **API** — Python、FastAPI、SQLAlchemy Core。API 側でロールと操作権限を検査します。
+- **DB** — PostgreSQL 18、Alembic。移行用と通常 API 用のロールを分け、[通常ロールの更新権限を列単位で制限](docs/database-development.md)します。
+
+## 実装済み機能とロードマップ
+
+[開発計画](docs/development-plan.md)のうち、[M1](docs/m1-08-verification.md#人間による最終承認) と M2-01〜02 が完了しています。
+
+- **認証画面・API** — 日本語画面で API 疎通、ログイン、本人のメールアドレスとセッション期限、パスワード変更、ログアウトを確認できます。初期管理者は対話式 CLI で作成し、認証イベントは監査ログに記録します。
+- **資産管理 API** — 認証時に ADMIN と MEMBER が[一覧・検索・詳細](docs/openapi.json)を利用できます。登録と基本情報の訂正は ADMIN 専用です。書き込みには同一オリジンと CSRF トークンが必要です。編集時は取得した `version` を指定し、競合時は再取得してください。
+- **今後の計画** — M2-03 は資産画面、M2-04 はダッシュボード、M3 は貸出・返却とユーザー管理、M4 は監査閲覧と CSV、M5 は性能とバックアップ復元の検証です。公開デモも今後の予定です。
+
+## テスト戦略と品質ゲート
+
+[テスト戦略](docs/test-strategy.md)では、pytest と Vitest で入力境界、実 PostgreSQL で制約・競合・ロールバック、Playwright と Chromium で[認証画面の操作](docs/m1-07-verification.md)を検証します。API 合算250件には統合80件を含むため、別ジョブの統合試験は再加算しません。
+
+必須7項目は Web quality、API quality、PostgreSQL integration、Chromium E2E、API contract、Dependency audit、Secret scan です。行カバレッジの下限は API 80%、Web 70%。件数と行カバレッジだけでは、競合が実際に起きたか、期待値が正しいかは判断できません。
+
+## 未検証事項と残存リスク
+
+管理者は品質基準と必須 CI を維持し、追加検証の効果とポートフォリオ全体の完成を考慮して、次の制約を受容しました。
+
+- **[M106-05](docs/reviews/m1-06-summary.md)（[管理者の判断](docs/m1-06-verification.md#人間による最終承認)）** — 通常の回帰試験とコード確認で解消と判定。AI ツールの安全制限により追加の失敗注入5種類は未実施で、各条件で期限切れ試験が異常を検出できるかは未確認です。
+- **[M107-01](docs/reviews/m1-07-summary.md)** — 記録上の有効期間12時間と本人情報参照後の非延長を確認。12時間の実経過と、作成時刻がログイン前後の DB 時刻の間にあるかは未検証です。後者は Low、Accepted、改善未実施です。
+- **[環境と運用](docs/m1-08-verification.md)** — 既存 Linux の隔離 clone と GitHub Actions で検証しました。新規 OS、最小 Linux の共有ライブラリ、本番相当の HTTPS・複数ワーカー・長時間負荷、Safari・iOS 実機は未検証です。
+- **[資産 API の境界](docs/m2-02-verification.md#境界と引継ぎ)** — 最終のセッション検査からコミットまでに時間が経過します。検索の件数と明細は同一 SQL で取得しますが、ページをまたいだ結果の固定は保証しません。
+
+## 起動と開発
+
+API との接続確認までなら既定の Compose 構成で起動できます。資産 API を利用する場合は「認証を試す」まで進んでください。
+
+### Docker Compose で起動
 
 Docker Engine と Compose に加え、初回の設定ファイル作成には `python3`、認証鍵の生成には `openssl` を使います。
 
@@ -32,13 +118,18 @@ Web は既定でループバックの 5173 ポートに公開します。ポー�
 
 起動中に [Web 画面](http://127.0.0.1:5173) で API 接続を確認します。ポートを変更した場合は URL と認証用の `AUTH_ORIGIN` にも反映してください。確認後は `docker compose stop` で停止し、同じ構成を `docker compose up -d --no-build --wait` で再起動できます。
 
-### 認証を試す
+#### 認証を試す
 
 既定の Compose 構成では DB 移行を実行しますが、認証は無効です。API への接続に成功すると、認証欄に認証を利用できない旨が表示されます。
 
 [認証を有効にする手順](docs/database-development.md#認証を有効にする)に沿って、3種類の鍵と Web の許可オリジンを設定し、`compose.auth.yaml` を追加して起動します。DB 移行 `0003_assets` の適用を確認し、CLI で初期管理者を作成してください。Web Locks 対応ブラウザで、HTTPS または `http://127.0.0.1:5173` などの安全とみなされるループバックアドレスを使います。
 
-## コンテナを使わないローカル開発
+<details>
+<summary>ホストで開発する場合の手順（固定ランタイム・起動・ビルド・契約照合）</summary>
+
+検索語をアクセスログに残さないため、ホスト起動でも `--no-access-log` を維持してください。
+
+### コンテナを使わないローカル開発
 
 Web と API を単独で起動する手順です。DB 設定がない場合も `/healthz` は利用でき、`/readyz` は準備未完了を返します。
 
@@ -54,7 +145,7 @@ npm --version   # 11.21.3
 
 `EBADENGINE` が出た場合は、エラーの `Actual` と上のバージョンを照合します。Web を別の端末で起動する場合は、その端末でも同じバージョンを選択します。
 
-### Python の導入
+#### Python の導入
 
 Linux x86_64（glibc）では [uv 0.13.9](https://github.com/astral-sh/uv/releases/tag/0.13.9) の `uv-x86_64-unknown-linux-gnu.tar.gz` を展開し、`uv` のあるディレクトリを PATH の先頭に追加できます。
 
@@ -99,7 +190,7 @@ curl -fsS http://127.0.0.1:8000/openapi.json
 
 API 起動時は OpenAPI JSON を取得できます。無効にするには、API プロセスの環境変数に `ASSET_REGISTRY_OPENAPI_ENABLED=false` を設定します。設定は[環境変数の例](apps/api/.env.example)を参照してください。
 
-### 型検査とビルド
+#### 型検査とビルド
 
 ```sh
 npm --prefix apps/web run typecheck
@@ -108,7 +199,7 @@ npm --prefix apps/web run build
 
 型検査とビルドをまとめて実行するには `npm --prefix apps/web run check` を使います。成果物の出力先は `apps/web/dist/` です。Vite の開発サーバー以外で配信する場合は、同一オリジンの `/healthz` と `/api/v1` 以下を API に転送します。
 
-### OpenAPI 契約
+#### OpenAPI 契約
 
 [正本](docs/openapi.json)を実装と比較するには、リポジトリのルートで次を実行します。サーバーの起動は不要です。キーをソートした JSON を出力し、差分がなければ `diff` は何も表示しません。
 
@@ -120,24 +211,14 @@ contract=$(mktemp)
 
 意図した契約変更の場合は差分を確認し、`cp "$contract" docs/openapi.json` で正本を更新して実装とともにレビューします。
 
-## プロジェクト文書
-
-- [システム仕様書](docs/specification.md)
-- [開発計画](docs/development-plan.md)
-- [貢献規約](CONTRIBUTING.md)
-- [AI 開発方針](docs/ai-development-policy.md)
-- [テスト戦略](docs/test-strategy.md)
-- [アーキテクチャ](docs/architecture.md)
-- [設計判断記録（ADR）](docs/adr/README.md)
-- [M1-03 のレビューと未検証事項](docs/m1-03-review-response.md#未検証事項の引き継ぎ)
-
-## ライセンス
-
-プロジェクト本体には [MIT License](LICENSE) が適用されます。第三者の依存ライブラリとテンプレートの表示は[第三者ライセンスの確認記録](docs/third-party-licenses.md)を参照してください。
+</details>
 
 ## 品質検査
 
-上記の固定ツールとロックファイルで依存を導入してから、[M1-04 で整備した品質管理・自動テスト・CI 基盤](docs/m1-04-review-response.md#第2回独立レビューと最終承認)の共通コマンドを実行します。API の行カバレッジは単体テストと隔離した PostgreSQL での統合テストを合わせて計測します。
+<details>
+<summary>検査コマンドと実行条件を表示</summary>
+
+ホスト開発手順の固定ツールとロックファイルで依存を導入してから、[M1-04 で整備した品質管理・自動テスト・CI 基盤](docs/m1-04-review-response.md#第2回独立レビューと最終承認)の共通コマンドを実行します。API の行カバレッジは単体テストと隔離した PostgreSQL での統合テストを合わせて計測します。
 
 DB 試験には Docker Compose、Bash、`python3`、`setsid` が必要です。E2E は下記の手順で取得する Chromium を起動できる Linux 環境で実行してください。
 
@@ -157,12 +238,22 @@ apps/web/node_modules/.bin/playwright install chromium
 
 Docker 検証スクリプトは隔離プロジェクトを作成し、終了時に回収します。準備確認の障害試験は `./scripts/test-db.sh fault` で実行します。[テスト戦略](docs/test-strategy.md)、[M1-04 検証記録](docs/m1-04-verification.md)、[M1-05 検証記録](docs/m1-05-verification.md)を参照してください。
 
-## M1-06 の追加検証と開発の優先順位
+</details>
 
-[M1-06 の認可基盤](https://github.com/AkiraMiyakoda/asset-registry/pull/9)では、通常の回帰試験と[必須 CI 7 項目](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52148617511)がすべて成功しました。AI 開発支援ツールの安全上の制約により、追加の失敗注入試験 5 種類は実施していません。これらの条件でセッション期限切れのテストが異常を検出できるかは未検証です。
+## プロジェクト文書
 
-プロジェクト管理者は、品質基準と必須 CI を維持し、ポートフォリオ全体の完成を優先すると判断しました。[M1-06 の最終承認](docs/m1-06-verification.md#人間による最終承認)で受容した未検証範囲は M1-07 にも引き継いでいます。
+- [システム仕様書](docs/specification.md)
+- [開発計画](docs/development-plan.md)
+- [貢献規約](CONTRIBUTING.md)
+- [AI 開発方針](docs/ai-development-policy.md)
+- [テスト戦略](docs/test-strategy.md)
+- [アーキテクチャ](docs/architecture.md)
+- [設計判断記録（ADR）](docs/adr/README.md)
+- [M1-03 のレビューと未検証事項](docs/m1-03-review-response.md#未検証事項の引き継ぎ)
+- [開発フロー](docs/development-workflow.md)
+- [M2-02 の開発記録](docs/development-log-2026-12-28.md#m2-02-資産管理-api)
+- [第1回・第2回独立レビューの概要](docs/reviews/m2-02-summary.md)
 
-## M1-07 の検証範囲
+## ライセンス
 
-セッション作成から有効期限までの差が12時間で、本人情報の参照後も延長されないことを確認しました。12時間の実時間経過と、作成時刻がログイン直前・直後の DB 時刻の範囲に収まるかは未検証です。後者は [M107-01（Low）](docs/reviews/m1-07-summary.md) として管理者が受容しました（Accepted）。試験の改善は未実施です。
+プロジェクト本体には [MIT License](LICENSE) が適用されます。第三者の依存ライブラリとテンプレートの表示は[第三者ライセンスの確認記録](docs/third-party-licenses.md)を参照してください。
