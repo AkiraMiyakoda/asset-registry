@@ -1,8 +1,8 @@
 # M2-02 資産 API と業務監査の自己検証
 
-2026-12-28 ｜ [Issue #17](https://github.com/AkiraMiyakoda/asset-registry/issues/17) ｜ 基準 `fb6d12d29b36f24fb2976b91734bd00c7e11ad0e` ｜ 独立レビュー・人間の最終承認待ち
+2026-12-28 ｜ [Issue #17](https://github.com/AkiraMiyakoda/asset-registry/issues/17) ｜ 基準 `fb6d12d29b36f24fb2976b91734bd00c7e11ad0e` ｜ [人間による最終承認](#人間による最終承認)済み
 
-[仕様 v0.1.0](specification.md)、[承認設計](m2-01-design.md)、[ADR-0015](adr/0015-asset-model.md)・[0016](adr/0016-asset-api-audit.md)、[試験計画](test-strategy.md#m2-資産管理の検証計画) に従った。Codex が実装と自己検証を担当。管理者は実装、検証、ドラフト PR 作成まで承認した。
+[仕様 v0.1.0](specification.md)、[承認設計](m2-01-design.md)、[ADR-0015](adr/0015-asset-model.md)・[0016](adr/0016-asset-api-audit.md)、[試験計画](test-strategy.md#m2-資産管理の検証計画) に従った。Codex が実装と自己検証を担当。当初の承認範囲は実装、検証、ドラフト PR 作成まで。
 
 ## 初回実装時の記録と再確認
 
@@ -40,3 +40,11 @@ Linux x86_64、固定 Python 3.14.11・uv 0.13.9、Node.js 24.24.0・npm 11.21.3
 - 最終 DB 時刻検査からコミットまでの時間経過は排除できない。複数ページにまたがる固定スナップショットは保証しない。実運用規模の部分一致検索性能、外部プロキシ・HTTPS、長時間・複数ワーカーの検証は後続工程。
 - M2-03 は履歴照合・複数タブ・BFCache・遅延応答・Web 数値と Unicode 境界、M2-04 は集計と総合検証。AC-02・11 の未実装業務、貸出中の他人情報非開示は M3 以降。監査閲覧と CSV は M4、AC-13 復元演習は M5。
 - M106-05 の追加5試験は受容済み・未実施のまま。M107-01 は Accepted・改善未実施。実時間12時間、新規 OS、Safari・iOS 実機等は [M1 の制約](m1-08-verification.md) を引き継ぐ。
+
+## 人間による最終承認
+
+2026-12-28、プロジェクト管理者は [PR #18](https://github.com/AkiraMiyakoda/asset-registry/pull/18) の実装 `c5c50eecfd2151479eca860ca0559615151cdb37` について、[第1回の指摘と第2回の独立検証結果](reviews/m2-02-summary.md)を確認した。M202-01〜04 の全件 Resolved と総合判定を承認し、追加修正・第3回独立レビューは不要と判断した。M2-02 の完了と、承認記録・関連文書の更新後に必須 CI を通した上での main へのマージを承認した。
+
+承認対象の自動テストは重複を除き286件成功。API 行92.99%（981/1,055）、Web 行96.31%（157/163）。[必須 CI 7件](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52171561053)はすべて成功した。
+
+管理者は上記の[境界と引継ぎ](#境界と引継ぎ)および第2回レビューで報告された残存リスク・未検証事項を受容した。M106-05 と M107-01 の判断を維持する。M2-03 の資産画面は別途着手指示を待ち、ダッシュボードは M2-04 で扱う。

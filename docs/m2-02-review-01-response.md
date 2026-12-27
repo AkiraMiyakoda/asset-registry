@@ -1,8 +1,8 @@
 # M2-02 第1回独立レビューへの対応
 
-2026-12-28 ｜ [Issue #17](https://github.com/AkiraMiyakoda/asset-registry/issues/17) ｜ [ドラフト PR #18](https://github.com/AkiraMiyakoda/asset-registry/pull/18) ｜ [修正前 c5b3b46](https://github.com/AkiraMiyakoda/asset-registry/commit/c5b3b46cb03171e4dcd86edc4f18d31f3b793d66)
+2026-12-28 ｜ [Issue #17](https://github.com/AkiraMiyakoda/asset-registry/issues/17) ｜ [PR #18](https://github.com/AkiraMiyakoda/asset-registry/pull/18) ｜ [修正前 c5b3b46](https://github.com/AkiraMiyakoda/asset-registry/commit/c5b3b46cb03171e4dcd86edc4f18d31f3b793d66)
 
-管理者は第1回の結果（Critical・High 各0件、Medium・Low 各2件）を承認し、4件の修正を指示した。Codex が修正と自己検証を担当。全件とも限定的な第2回独立レビューで判定予定。非公開原文は管理者専用保管先に維持する。
+管理者は第1回の結果（Critical・High 各0件、Medium・Low 各2件）を承認し、4件の修正を指示した。Codex が修正と自己検証を担当。[第2回独立レビュー](reviews/m2-02-summary.md)で全件 Resolved と判定し、[管理者が承認](m2-02-verification.md#人間による最終承認)した。非公開原文は管理者専用保管先に維持する。
 
 ## 指摘別の修正と検証
 
