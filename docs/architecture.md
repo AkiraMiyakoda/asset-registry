@@ -1,6 +1,6 @@
 # Asset Registry アーキテクチャ
 
-**状態 ADR-0001〜0014 採択済み、M1-06 まで完了（2026-12-28 人間承認）**。根拠は承認済みの[仕様書 v0.1.0](specification.md)。図は全体設計を示す。現在の公開契約は認証とヘルスチェックで、資産・貸出・ユーザー管理・監査閲覧・CSVの業務APIと画面はM2以降に実装する。Compose による起動と DB 管理は [DB 開発手順](database-development.md) を参照する。
+**状態 ADR-0001〜0014 採択済み、M1-07 まで完了（2026-12-28 人間承認）**。根拠は承認済みの[仕様書 v0.1.0](specification.md)。図は全体設計を示す。現在の公開契約は認証とヘルスチェックで、資産・貸出・ユーザー管理・監査閲覧・CSVの業務APIと画面はM2以降に実装する。Compose による起動と DB 管理は [DB 開発手順](database-development.md) を参照する。
 
 ## システム構成
 
@@ -132,6 +132,8 @@ ADR-0001〜0014 は採択済み。[採択済み ADR の一覧](adr/README.md#採
 - **[M1-04 完了](m1-04-review-response.md#第2回独立レビューと最終承認)** — OpenAPI 正本から Web 型を生成する。CI の `API contract` は FastAPI の正規化出力を正本と、再生成した TypeScript 型を追跡済みの型と照合する。Web と API の単体・実 PostgreSQL・Chromium は [テスト戦略](test-strategy.md) に従う。
 
 ## 現在の実装と保留事項
+
+[M1-07 の総合検証](m1-07-verification.md#人間による最終承認)では、認証 API と共通認可基盤を実 PostgreSQL で検証し、ADMIN・MEMBER の本人パスワード変更を Chromium で確認した。未実装の業務 API の受入は各機能で行う。
 
 M1-05 は認証を `app/api/auth.py`、トランザクションと資格情報を `app/auth/` に分ける。永続データはユーザー、セッション、試行制限、監査の4表に保存する。パスワード照合中はDBを保持せず、書き込み時の再認証と試行枠の境界は [ADR-0013](adr/0013-auth-operation.md) に従う。
 
