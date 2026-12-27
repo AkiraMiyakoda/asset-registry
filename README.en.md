@@ -4,7 +4,7 @@
 
 Asset Registry is a portfolio project for building a web app and REST API to track equipment, loans, and returns at a fictional small company. It demonstrates AI-assisted software development from requirements and design through testing, review, release, and operations. A human maintainer owns the final decisions.
 
-On December 28, 2026, the maintainer approved completion of **M1-07 (authentication and authorization testing)** after the first independent review. [Verification and final approval](docs/m1-07-verification.md#人間による最終承認)
+On December 28, 2026, the maintainer approved completion of **M1-08 and milestone M1** after the first independent review. Verification combined an isolated fresh clone on an existing Linux host with GitHub Actions. The maintainer accepted the limitation that installation on a fresh OS remains unverified. [Verification and final approval](docs/m1-08-verification.md#人間による最終承認)
 
 The Japanese web UI shows API connectivity. With authentication enabled, users can sign in, view their email address and session expiry, change their own password, and sign out. The API returns the current user's profile and records authentication events in the audit log. An interactive CLI creates the initial administrator.
 
@@ -14,16 +14,19 @@ The web app uses TypeScript, React, and Vite. The API uses Python and FastAPI. T
 
 ## Run with Docker Compose
 
+Install Docker Engine and Compose. The setup guide uses `python3` to create the initial configuration and `openssl` to generate authentication keys.
+
 The local stack consists of Vite, FastAPI, PostgreSQL 18, and a one-time Alembic migration job. Generate three local passwords in an ignored `.env` using the [database setup guide](docs/database-development.md), then run:
 
 ```sh
 docker compose config --quiet
 docker compose up -d --build --wait
 docker compose ps --all
-docker compose stop
 ```
 
 The web app binds to loopback on port 5173 by default. Set `WEB_PORT` in `.env` if that port is in use. The PostgreSQL volume persists after stopping the stack. The guide covers DB roles, readiness, migrations, and recovery.
+
+While the stack is running, check API connectivity in the [web app](http://127.0.0.1:5173). If you change the port, update the URL and `AUTH_ORIGIN` accordingly. Stop with `docker compose stop` and restart the same configuration with `docker compose up -d --no-build --wait`.
 
 ### Try authentication
 
@@ -48,6 +51,8 @@ npm --version   # 11.21.3
 If npm reports `EBADENGINE`, compare its `Actual` versions with the values above. Select the same versions in each terminal used to run web commands.
 
 ### Install Python
+
+On Linux x86_64 with glibc, extract `uv-x86_64-unknown-linux-gnu.tar.gz` from [uv 0.13.9](https://github.com/astral-sh/uv/releases/tag/0.13.9) and prepend the directory containing `uv` to PATH.
 
 Check that `uv --version` reports 0.13.9, then try `uv python install 3.14.11`. That release of uv can report `No download found` when its catalog lacks the requested build. On Linux x86_64 with glibc, you can download and extract the [Astral release archive](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215).
 
@@ -79,18 +84,25 @@ Start the API and web development servers from the repository root in separate t
 npm --prefix apps/web run dev
 ```
 
-Open [the web app](http://127.0.0.1:5173/). The page displays a loading state followed by a connection result in Japanese. Stop the API and reload the page to see the connection error. Vite forwards same-origin requests to `/healthz` and paths under `/api/v1` to the API.
+Open [the web app](http://127.0.0.1:5173/). The page displays a loading state followed by a connection result in Japanese. Keep both servers running and check the responses below in another terminal. Vite forwards same-origin requests to `/healthz` and paths under `/api/v1` to the API.
 
 ```sh
 curl -fsS http://127.0.0.1:8000/healthz
 curl -fsS http://127.0.0.1:8000/openapi.json
+```
+
+The health check returns `{"status":"ok"}` and the OpenAPI endpoint returns JSON. After checking both responses, stop only the API and reload the web page to verify the connection error.
+
+The API starts with its OpenAPI JSON endpoint enabled. Set `ASSET_REGISTRY_OPENAPI_ENABLED=false` in the API process environment to disable it. [The example file](apps/api/.env.example) documents the setting.
+
+### Type checking and build
+
+```sh
 npm --prefix apps/web run typecheck
 npm --prefix apps/web run build
 ```
 
-The health response is `{"status":"ok"}`. Run `npm --prefix apps/web run check` to run both type checking and the build. The build writes to `apps/web/dist/`. To serve the build outside Vite development, route `/healthz` and paths under `/api/v1` to the API at the same origin.
-
-The API starts with its OpenAPI JSON endpoint enabled. Set `ASSET_REGISTRY_OPENAPI_ENABLED=false` in the API process environment to disable it. [The example file](apps/api/.env.example) documents the setting.
+Run `npm --prefix apps/web run check` to run both type checking and the build. The build writes to `apps/web/dist/`. To serve the build outside Vite development, route `/healthz` and paths under `/api/v1` to the API at the same origin.
 
 ### OpenAPI contract
 
@@ -122,6 +134,8 @@ The project source is licensed under the [MIT License](LICENSE). [Third-party li
 ## Quality checks
 
 Install dependencies with the pinned toolchains and lockfiles above. The [M1-04 quality, automated testing and CI foundation](docs/m1-04-review-response.md#第2回独立レビューと最終承認) is complete. Run the checks below locally or in CI. The API coverage check combines unit and integration tests against isolated PostgreSQL.
+
+Database tests require Docker Compose, Bash, `python3` and `setsid`. Run E2E tests on a Linux host that can launch the Chromium build downloaded below.
 
 ```sh
 npm --prefix apps/web run check

@@ -22,6 +22,10 @@
 | M1-03 DB・移行基盤 | 完了（2026-12-23 人間承認） | PostgreSQL・Compose・Alembic・`/readyz` を整備した。`HealthResponse.status` を必須にし、実応答と [OpenAPI 契約](openapi.json)の一致を確認した。[DB 開発手順](database-development.md)・[レビューと最終承認](m1-03-review-response.md#人間による最終承認) |
 | M1-04 品質管理・自動テスト・CI | 完了（2026-12-24 人間承認） | [実装・検証](m1-04-verification.md)と[第2回独立レビュー・最終承認](m1-04-review-response.md#第2回独立レビューと最終承認)を参照。未検証6項目を後続の非機能検証と公開リリース判断に引き継ぐ。 |
 
+### M1-08 開発環境の再現性と M1 完了レビュー
+
+[Issue #13](https://github.com/AkiraMiyakoda/asset-registry/issues/13)・[検証記録](m1-08-verification.md)。M1-1 と M1-2 の横断確認を実施。2026-12-28 に管理者は既存 Linux 上の隔離 clone と GitHub Actions を併用する判定方法を承認し、新規 OS 未検証の制約を受容した。同日、第1回独立レビューを確認した管理者が [M1-08 と M1 全体の完了を承認](m1-08-verification.md#人間による最終承認)した。AC-02・11 の業務別受入は各機能の実装時、AC-13 の復元演習は M5 に引き継ぐ。
+
 ### M1-2 の進捗
 
 | 作業 | 状態 | 記録・完了条件 |
