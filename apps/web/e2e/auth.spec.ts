@@ -19,6 +19,8 @@ async function signIn(
   await page.getByLabel('メールアドレス').fill(email);
   await page.getByLabel('パスワード', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'ログイン', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '資産一覧' })).toBeVisible();
+  await page.getByRole('link', { name: 'アカウント' }).click();
   await expect(page.getByRole('heading', { name: 'アカウント' })).toBeVisible();
 }
 
@@ -90,7 +92,7 @@ test('other tab logout clears the old identity and password inputs', async ({
 }) => {
   const other = await context.newPage();
   await signIn(page, users.password);
-  await other.goto('/');
+  await other.goto('/#/account');
   await expect(
     other.getByRole('heading', { name: 'アカウント' }),
   ).toBeVisible();
@@ -157,7 +159,7 @@ for (const operation of ['ログアウト', '変更する'] as const) {
     await expect(page.getByRole('heading', { name: 'アカウント' })).toHaveCount(
       0,
     );
-    await other.goto('/');
+    await other.goto('/#/account');
     await expect(other.getByText('別の検証利用者 (MEMBER)')).toBeVisible();
   });
 }
@@ -171,7 +173,7 @@ test('a delayed identity check cannot replace the identity from another tab', as
   if (!baseURL) throw new Error('Missing test origin');
   const other = await context.newPage();
   await signIn(page, users.password);
-  await other.goto('/');
+  await other.goto('/#/account');
   await expect(
     other.getByRole('heading', { name: 'アカウント' }),
   ).toBeVisible();

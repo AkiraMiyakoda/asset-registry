@@ -1,3 +1,4 @@
+import './style.css';
 import { useEffect, useState } from 'react';
 import { api } from './api/client';
 import { AuthPanel } from './features/auth/AuthPanel';
@@ -52,8 +53,12 @@ export function App() {
 
   return (
     <main>
-      <h1>Asset Registry</h1>
-      <p role="status">{messages[status]}</p>
+      <header>
+        <h1>Asset Registry</h1>
+        <p className={status} role="status">
+          {messages[status]}
+        </p>
+      </header>
       {status === 'connected' && <AuthPanel />}
     </main>
   );

@@ -8,17 +8,17 @@ Asset Registry は、架空の小規模企業の備品を管理する Web アプ
 
 ## 開発状況と品質実績
 
-**2026年12月28日、M2-02 完了。** 認証画面と資産管理 API を実装済みです。資産管理画面とダッシュボードは未実装です。
+**2026年12月28日、M2-03 完了。** 認証と資産管理の画面・API を実装済みです。ダッシュボードは未実装です。
 
-| [承認時点](docs/m2-02-verification.md#人間による最終承認)の指標 | 実績 |
+| [承認時点](docs/m2-03-verification.md#人間による最終承認)の指標 | 実績 |
 | --- | ---: |
 | [採択済みの設計判断記録（ADR）](docs/adr/README.md) | 16件 |
-| API 単体 / PostgreSQL 統合 | 170件 / 80件 |
-| Web 単体 / Chromium E2E | 27件 / 9件 |
-| **重複を除いた成功件数** | **286件** |
+| API 単体 / PostgreSQL 統合 / 合算 | 181件 / 87件 / 268件 |
+| Web 単体 / Chromium E2E | 68件 / 18件 |
+| **重複を除いた成功件数** | **354件** |
 | API 行カバレッジ | 92.99%（981/1,055行） |
-| Web 行カバレッジ | 96.31%（157/163行） |
-| [main マージ後の必須 CI](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52173897691) | 7/7 成功 |
+| Web 行カバレッジ | 92.46%（466/504行） |
+| [承認対象の必須 CI](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52181421659) | 7/7 成功 |
 
 ## AI 駆動開発のプロセス
 
@@ -54,6 +54,7 @@ FR-006「資産詳細・編集」では、古い版に基づく更新を API で
 
 - [資産設計のレビュー](docs/reviews/m2-01-summary.md)では、管理者が必須2件と任意2件の全件対応を選び、第2回レビュー後に [ADR-0015・0016 を採択](docs/m2-01-design.md#人間による最終承認)しました。
 - M2-02 では、実装担当が第1回の指摘4件を[修正・再検証](docs/m2-02-review-01-response.md)し、第2回独立レビューで全件の解消を確認しました。管理者は[追加修正と第3回レビューは不要と判断](docs/m2-02-verification.md#人間による最終承認)しました。
+- [M2-03 の第2回独立レビュー](docs/reviews/m2-03-summary.md)で4件すべての解消を確認し、管理者は追加修正・第3回レビューを不要と判断して[完了を承認](docs/m2-03-verification.md#人間による最終承認)しました。
 - [DB 障害時の準備確認に関する設計比較](docs/adr/0011-readiness-probe.md)には、検討した代替案と採用しなかった理由を記録しています。
 
 ### 設計と検証結果
@@ -65,7 +66,7 @@ FR-006「資産詳細・編集」では、古い版に基づく更新を API で
 | 管理番号の二重登録と古い版による上書き | [正規化後の一意制約、行ロックと版照合](docs/adr/0015-asset-model.md)を併用 | [実 DB の待機を確認](docs/reviews/m2-02-summary.md)。登録は201と409、編集は200と409。資産は1件、版は2 |
 | 監査の書き込みに失敗して資産変更だけが残る | [資産変更と監査追加を同一トランザクションにまとめる](docs/adr/0016-asset-api-audit.md) | [監査処理で DB エラーを起こす試験](apps/api/tests/integration/test_assets.py)で503を確認。登録・編集とも資産と監査は変更前のまま |
 | 試験終了時、所有確認前に一部のデータが削除される | 専用の隔離 DB で5表をロックし、所有確認後に一括回収 | [回収試験](docs/m2-02-review-01-response.md)で所有不一致時は削除0回。削除後の例外でも5表すべてが回収直前と一致 |
-| API と Web の型が別々に変わる | [OpenAPI を正本](docs/adr/0006-api-contract.md)とし、FastAPI の出力と TypeScript 生成型を[差分検査](scripts/check-contract.sh) | [マージ後の API contract](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52173897691) で両方とも差分なし |
+| API と Web の型が別々に変わる | [OpenAPI を正本](docs/adr/0006-api-contract.md)とし、FastAPI の出力と TypeScript 生成型を[差分検査](scripts/check-contract.sh) | [M2-02 マージ後の API contract](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52173897691) で両方とも差分なし |
 
 ## アーキテクチャと技術スタック
 
@@ -77,15 +78,25 @@ FR-006「資産詳細・編集」では、古い版に基づく更新を API で
 
 ## 実装済み機能とロードマップ
 
-[開発計画](docs/development-plan.md)のうち、[M1](docs/m1-08-verification.md#人間による最終承認) と M2-01〜02 が完了しています。
+[開発計画](docs/development-plan.md)のうち、[M1](docs/m1-08-verification.md#人間による最終承認) と M2-01〜03 が完了しています。
 
 - **認証画面・API** — 日本語画面で API 疎通、ログイン、本人のメールアドレスとセッション期限、パスワード変更、ログアウトを確認できます。初期管理者は対話式 CLI で作成し、認証イベントは監査ログに記録します。
 - **資産管理 API** — 認証時に ADMIN と MEMBER が[一覧・検索・詳細](docs/openapi.json)を利用できます。登録と基本情報の訂正は ADMIN 専用です。書き込みには同一オリジンと CSRF トークンが必要です。編集時は取得した `version` を指定し、競合時は再取得してください。
-- **今後の計画** — M2-03 は資産画面、M2-04 はダッシュボード、M3 は貸出・返却とユーザー管理、M4 は監査閲覧と CSV、M5 は性能とバックアップ復元の検証です。公開デモも今後の予定です。
+- **資産管理画面** — ログイン後は[資産一覧](docs/images/m2-03-assets.png)が開きます。管理番号または資産名から[詳細](docs/images/m2-03-detail.png)へ移動できます。ADMIN は登録と編集が可能です。競合時は最新値を取得し、比較してから再編集します。本人情報とパスワード変更は「アカウント」にあります。
+- **今後の計画** — M2-04 はダッシュボードと M2 総合検証、M3 は貸出・返却とユーザー管理、M4 は監査閲覧と CSV、M5 は性能とバックアップ復元の検証です。公開デモも今後の予定です。
+
+<details>
+<summary>資産管理画面（架空の試験データ）</summary>
+
+![資産一覧と絞り込み](docs/images/m2-03-assets.png)
+
+![資産詳細](docs/images/m2-03-detail.png)
+
+</details>
 
 ## テスト戦略と品質ゲート
 
-[テスト戦略](docs/test-strategy.md)では、pytest と Vitest で入力境界、実 PostgreSQL で制約・競合・ロールバック、Playwright と Chromium で[認証画面の操作](docs/m1-07-verification.md)を検証します。API 合算250件には統合80件を含むため、別ジョブの統合試験は再加算しません。
+[テスト戦略](docs/test-strategy.md)では、pytest と Vitest で入力境界、実 PostgreSQL で制約・競合・ロールバック、Playwright と Chromium で[認証画面の操作](docs/m1-07-verification.md)と[資産画面](docs/m2-03-verification.md)を検証します。API 合算268件には統合87件を含みます。統合試験の再実行、最適化 Python の単体21件、追加独立検証は重複加算しません。
 
 必須7項目は Web quality、API quality、PostgreSQL integration、Chromium E2E、API contract、Dependency audit、Secret scan です。行カバレッジの下限は API 80%、Web 70%。件数と行カバレッジだけでは、競合が実際に起きたか、期待値が正しいかは判断できません。
 
@@ -97,10 +108,11 @@ FR-006「資産詳細・編集」では、古い版に基づく更新を API で
 - **[M107-01](docs/reviews/m1-07-summary.md)** — 記録上の有効期間12時間と本人情報参照後の非延長を確認。12時間の実経過と、作成時刻がログイン前後の DB 時刻の間にあるかは未検証です。後者は Low、Accepted、改善未実施です。
 - **[環境と運用](docs/m1-08-verification.md)** — 既存 Linux の隔離 clone と GitHub Actions で検証しました。新規 OS、最小 Linux の共有ライブラリ、本番相当の HTTPS・複数ワーカー・長時間負荷、Safari・iOS 実機は未検証です。
 - **[資産 API の境界](docs/m2-02-verification.md#境界と引継ぎ)** — 最終のセッション検査からコミットまでに時間が経過します。検索の件数と明細は同一 SQL で取得しますが、ページをまたいだ結果の固定は保証しません。
+- **[資産画面の検証](docs/m2-03-verification.md#受容した制約と引継ぎ)** — BFCache 復帰イベント、503、通信断は模擬しました。実際のキャッシュ復元、支援技術、全面的なアクセシビリティ監査は未確認です。
 
 ## 起動と開発
 
-API との接続確認までなら既定の Compose 構成で起動できます。資産 API を利用する場合は「認証を試す」まで進んでください。
+API との接続確認までなら既定の Compose 構成で起動できます。資産画面・API を利用する場合は「認証を試す」まで進んでください。
 
 ### Docker Compose で起動
 

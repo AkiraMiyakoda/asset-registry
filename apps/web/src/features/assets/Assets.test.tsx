@@ -1,0 +1,464 @@
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import { it, expect, afterEach, vi } from 'vitest';
+import { AuthPanel } from '../auth/AuthPanel';
+import {
+  changes,
+  validate,
+  validVersion,
+  strip,
+  normalize,
+  list,
+  parseQuery,
+  invalid,
+} from './model';
+
+const epoch = 'a'.repeat(64);
+const id = 'b511cbab-fb02-478e-bca1-4d9ae762a11e';
+const row = {
+  id,
+  asset_code: 'PC-01',
+  name: '貸出用',
+  category: 'PC',
+  manufacturer: '工房',
+  model: null,
+  serial_number: null,
+  notes: null,
+  status: 'ON_LOAN' as const,
+  created_at: '2026-12-01T08:00:00Z',
+  updated_at: '2026-12-01T08:00:00Z',
+  version: 3,
+};
+const url = list + '/' + id;
+const initial = {
+  q: undefined,
+  category: undefined,
+  page: 1,
+  page_size: 20,
+  status: undefined,
+};
+const page = { items: [row], page: 1, page_size: 20, total: 22 };
+function mount(
+  hash: string,
+  reply: (r: Request) => Response | Promise<Response>,
+  role = 'ADMIN',
+  saved: string | null = epoch,
+  identityRead?: (index: number) => Response | undefined,
+) {
+  history.replaceState(saved ? { session_epoch: saved } : null, '', hash);
+  const identity = {
+    user: { id, role, email: 'asset@example.com', display_name: '担当者' },
+    expires_at: '2030-01-01T00:00:00Z',
+    session_epoch: epoch,
+  };
+  const requests: Request[] = [];
+  vi.stubGlobal('navigator', {
+    locks: {
+      request: (_lock: string, _options: unknown, run: () => unknown) => run(),
+    },
+  });
+  let reads = 0;
+  vi.stubGlobal('fetch', async (r: Request) => {
+    const path = new URL(r.url).pathname;
+    if (path.endsWith('/me')) {
+      const override = identityRead?.(++reads);
+      if (override) return override;
+      return identity.session_epoch === 'expired'
+        ? Response.json({}, { status: 401 })
+        : Response.json(identity);
+    }
+    if (path.endsWith('/csrf')) return Response.json({ csrf_token: 'test' });
+    requests.push(r);
+    return reply(r);
+  });
+  render(<AuthPanel />);
+  return { requests, identity };
+}
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  history.replaceState(null, '', '/');
+});
+const button = (name: string) => screen.getByRole('button', { name });
+const input = (name: string) => screen.getByLabelText(name, { exact: true });
+const change = (name: string, value: string) =>
+  fireEvent.change(input(name), { target: { value } });
+async function fill() {
+  await screen.findByLabelText('管理番号');
+  change('管理番号', ' pc-01 ');
+  change('資産名', '貸出用');
+  change('カテゴリ', 'PC');
+}
+it.each(['\u001c', '\u0085', '\ufeff', '\u3000'])(
+  'uses Python whitespace for %j',
+  (c) => {
+    const keep = c === '\ufeff';
+    for (const v of [c, c + 'a' + c, 'a' + c + 'b']) {
+      const expected = keep || v.startsWith('a') ? v : v === c ? '' : 'a';
+      expect(strip(v)).toBe(expected);
+      expect(normalize('manufacturer', v)).toBe(expected || null);
+      expect(normalize('notes', v)).toBe(expected ? v : null);
+      expect(parseQuery(list + '?q=' + encodeURIComponent(v))?.q).toBe(
+        expected || undefined,
+      );
+      const { errors, data } = validate({
+        asset_code: v,
+        name: v,
+        category: v,
+        notes: '',
+        model: '',
+        manufacturer: '',
+        serial_number: '',
+      });
+      expect(!!errors.asset_code).toBe(expected !== 'a');
+      expect(!!errors.name).toBe(!expected);
+      if (expected === 'a') expect(data.asset_code).toBe('A');
+    }
+  },
+);
+it('handles unicode boundaries and sends changed fields only', () => {
+  const values = {
+    asset_code: 'pc-01',
+    name: '😀'.repeat(120),
+    category: 'PC',
+    manufacturer: ' ',
+    serial_number: '',
+    model: '',
+    notes: ' A\r\nB\r ',
+  };
+  const { data, errors } = validate(values);
+  expect(errors).toEqual({});
+  expect(changes(data, row)).toEqual({
+    version: 3,
+    name: values.name,
+    manufacturer: null,
+    notes: ' A\nB\n ',
+  });
+  for (const asset_code of ['Ａ', 'ß', 'A A', 'ı'])
+    expect(validate({ ...values, asset_code }).errors.asset_code).toBeTruthy();
+  for (const v of ['\0', '\ud800', '\udfff', 'e\u0301'.repeat(61)])
+    expect(invalid(v, 120)).toBe(true);
+  for (const v of [1, Number.MAX_SAFE_INTEGER])
+    expect(validVersion(v)).toBe(true);
+  for (const v of [0, -1, 1.1, NaN, '1', Number.MAX_SAFE_INTEGER + 1])
+    expect(validVersion(v)).toBe(false);
+  for (const q of [
+    'page=0',
+    'page_size=101',
+    'page=1&page=2',
+    'q=x&role=1',
+    'status=bad',
+  ])
+    expect(parseQuery(list + '?' + q)).toBeUndefined();
+  expect(parseQuery(list)).toEqual(initial);
+});
+it('searches and moves pages without sending session state', async () => {
+  const { requests } = mount(list, () => Response.json(page));
+  await screen.findByText(row.name);
+  expect(document.activeElement?.textContent).toBe('資産一覧');
+  fireEvent.change(screen.getByRole('searchbox'), {
+    target: { value: ' pc ' },
+  });
+  fireEvent.click(button('検索'));
+  await waitFor(() => expect(requests.length).toBe(2));
+  await screen.findByText(row.name);
+  fireEvent.click(button('次へ'));
+  await waitFor(() => expect(requests.length).toBe(3));
+  expect(new URL(requests[2]!.url).searchParams.get('page')).toBe('2');
+  expect(new URL(requests[2]!.url).searchParams.get('q')).toBe('pc');
+  expect(location.hash).not.toContain(epoch);
+  expect(requests.every((r) => !r.url.includes(epoch))).toBe(true);
+});
+it.each([null, 'b'.repeat(64), 'bad'])(
+  'rejects unverified history %s',
+  async (saved) => {
+    const { requests } = mount(
+      list + '?q=private&page=3',
+      () => Response.json({ ...page, total: 0, items: [] }),
+      'MEMBER',
+      saved,
+    );
+    await screen.findByText('資産はまだ登録されていません。');
+    expect(screen.queryByText(/資産登録/)).toBeNull();
+    expect(location.hash).toBe(list);
+    expect(requests[0]?.url).not.toContain('private');
+  },
+);
+it.each([list + '/new', url + '/edit'])(
+  'blocks MEMBER writes on %s',
+  async (hash) => {
+    const { requests } = mount(hash, () => Response.json(row), 'MEMBER');
+    await screen.findByText('この操作は許可されていません。');
+    expect(requests).toHaveLength(0);
+  },
+);
+it('holds requests when the API epoch is missing', async () => {
+  const { requests, identity } = mount(list + '?q=old', () =>
+    Response.json(page),
+  );
+  identity.session_epoch = '';
+  await screen.findByText('再試行');
+  expect(requests).toHaveLength(0);
+  expect(location.hash).toBe(list);
+});
+it('discards a late response after a user change', async () => {
+  let complete!: (r: Response) => void;
+  const { requests, identity } = mount(
+    list + '?q=old',
+    () =>
+      new Promise<Response>((done) => {
+        complete = done;
+      }),
+  );
+  await waitFor(() => expect(requests).toHaveLength(1));
+  identity.session_epoch = 'expired';
+  fireEvent(window, new Event('pageshow'));
+  await screen.findByRole('heading', { name: 'ログイン' });
+  expect(requests[0]?.signal.aborted).toBe(true);
+  await act(async () => complete(Response.json(page)));
+  expect(screen.queryByText(row.name)).toBeNull();
+});
+it('links local and server field errors and prevents double submission', async () => {
+  const { requests } = mount(list + '/new', () =>
+    Response.json(
+      { code: 'VALIDATION_ERROR', field_errors: { name: ['資産名のエラー'] } },
+      { status: 422 },
+    ),
+  );
+  await screen.findByText('保存');
+  fireEvent.click(button('保存'));
+  expect(document.activeElement).toBe(input('管理番号'));
+  await fill();
+  const form = button('保存').closest('form')!;
+  fireEvent.submit(form);
+  fireEvent.submit(form);
+  const error = await screen.findByText('資産名のエラー');
+  expect(document.activeElement).toBe(input('資産名'));
+  expect(input('資産名').getAttribute('aria-describedby')).toContain(error.id);
+  expect(requests).toHaveLength(1);
+  expect((await requests[0]!.json()).asset_code).toBe('PC-01');
+});
+it('requires explicit re-edit and uses latest untouched fields', async () => {
+  let reads = 0,
+    writes = 0;
+  const { requests } = mount(url + '/edit', (r) => {
+    if (r.method === 'PATCH')
+      return ++writes === 1
+        ? Response.json({ code: 'ASSET_VERSION_CONFLICT' }, { status: 409 })
+        : Response.json(row);
+    return Response.json(
+      ++reads === 1 ? row : { ...row, category: '新分類', version: 4 },
+    );
+  });
+  await screen.findByDisplayValue(row.name);
+  change('資産名', '訂正');
+  fireEvent.click(button('保存'));
+  fireEvent.click(await screen.findByText('最新の内容を取得'));
+  await screen.findByText('最新の版を基に再編集');
+  expect((button('保存') as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(button('最新の版を基に再編集'));
+  expect((input('カテゴリ') as HTMLInputElement).value).toBe('新分類');
+  fireEvent.click(button('保存'));
+  await waitFor(() => expect(writes).toBe(2));
+  expect(await requests.filter((r) => r.method === 'PATCH')[1]?.json()).toEqual(
+    { version: 4, name: '訂正' },
+  );
+});
+it.each([409, 503, 0])(
+  'distinguishes duplicate and uncertain saves %i',
+  async (status) => {
+    const { requests } = mount(list + '/new', () => {
+      if (!status) throw new Error();
+      return Response.json(
+        { code: status === 409 ? 'ASSET_CODE_EXISTS' : 'SERVICE_UNAVAILABLE' },
+        { status },
+      );
+    });
+    await fill();
+    fireEvent.click(button('保存'));
+    await screen.findByText(
+      status === 409 ? 'この管理番号は登録済みです。' : '管理番号で検索',
+    );
+    expect(requests).toHaveLength(1);
+  },
+);
+it.each([403, 404, 503])('notifies on detail error %i', async (status) => {
+  mount(url, () => Response.json({}, { status }));
+  await screen.findByRole('alert');
+  expect(screen.queryByText('編集')).toBeNull();
+});
+it('rejects unsafe versions before edit', async () => {
+  mount(url + '/edit', () => Response.json({ ...row, version: 2 ** 53 }));
+  await screen.findByText(/版または識別/);
+  expect(screen.queryByText('保存')).toBeNull();
+});
+
+it('does not replay a rejected request when identity still appears valid', async () => {
+  const { requests } = mount(list + '?q=old', () =>
+    Response.json({}, { status: 401 }),
+  );
+  await screen.findByText('再試行');
+  expect(requests).toHaveLength(1);
+  expect(location.hash).toBe(list);
+});
+it('withholds requests on session switch between identity reads', async () => {
+  const { requests, identity } = mount(list + '?q=old', () =>
+    Response.json(page),
+  );
+  let reads = 0;
+  Object.defineProperty(identity, 'session_epoch', {
+    enumerable: true,
+    get: () => (++reads === 1 ? epoch : 'b'.repeat(64)),
+  });
+  await screen.findByText('再試行');
+  expect(requests).toHaveLength(0);
+});
+it.each([403, 404, 409, 503])(
+  'prevents repeat edits after status %i',
+  async (status) => {
+    const { requests } = mount(url + '/edit', (r) =>
+      r.method === 'GET'
+        ? Response.json(row)
+        : Response.json(
+            { code: status === 409 ? 'ASSET_VERSION_LIMIT' : 'ERROR' },
+            { status },
+          ),
+    );
+    await screen.findByDisplayValue(row.name);
+    change('資産名', '訂正');
+    fireEvent.click(button('保存'));
+    await screen.findByText(
+      status === 409
+        ? /管理者に連絡/
+        : status === 403
+          ? /許可されていません/
+          : status === 404
+            ? /見つかりません/
+            : /詳細を再取得して/,
+    );
+    expect((button('保存') as HTMLButtonElement).disabled).toBe(true);
+    expect(requests).toHaveLength(2);
+  },
+);
+
+it('recovers from a list network failure and an out-of-range page', async () => {
+  const { requests } = mount(list + '?page=3&q=PC', (r) => {
+    if (requests.length === 1) throw new Error();
+    return Response.json(
+      new URL(r.url).searchParams.get('page') === '3'
+        ? { ...page, items: [], page: 3 }
+        : page,
+    );
+  });
+  fireEvent.click(await screen.findByText('再試行'));
+  fireEvent.click(await screen.findByText('先頭ページへ'));
+  await screen.findByText(row.name);
+  expect(new URL(requests[2]!.url).searchParams.get('q')).toBe('PC');
+});
+it('drops an unsaved draft after re-login before sending', async () => {
+  const { requests, identity } = mount(list + '/new', () =>
+    Response.json(page),
+  );
+  await fill();
+  identity.session_epoch = 'd'.repeat(64);
+  fireEvent.click(button('保存'));
+  await screen.findByText(row.name);
+  expect(requests.map((r) => r.method)).toEqual(['GET']);
+  expect(screen.queryByText('保存')).toBeNull();
+});
+it('rejects unsafe versions before opening an editor', async () => {
+  const { requests } = mount(url + '/edit', () =>
+    Response.json({ ...row, version: Number.MAX_SAFE_INTEGER + 1 }),
+  );
+  await screen.findByText(/版または識別情報/);
+  expect(screen.queryByText('保存')).toBeNull();
+  expect(requests).toHaveLength(1);
+});
+it.each(['AVAILABLE', 'ON_LOAN', 'RETIRED', 'MAINTENANCE'])(
+  'edits basic information for %s',
+  async (status) => {
+    mount(url + '/edit', () => Response.json({ ...row, status }));
+    await screen.findByDisplayValue(row.name);
+    expect((input('管理番号') as HTMLInputElement).readOnly).toBe(true);
+    expect((input('資産名') as HTMLInputElement).disabled).toBe(false);
+    expect(screen.queryByRole('combobox')).toBeNull();
+  },
+);
+
+it.each([401, 503, 0])(
+  'classifies final me failure %i before restoration',
+  async (status) => {
+    const { requests } = mount(
+      list + '?q=old',
+      () => Response.json(page),
+      'ADMIN',
+      epoch,
+      (n) => {
+        if (n !== 2) return;
+        if (!status) throw new TypeError('offline');
+        return Response.json({}, { status });
+      },
+    );
+    if (status === 401) {
+      await screen.findByRole('heading', { name: 'ログイン' });
+      expect(screen.queryByText('再試行')).toBeNull();
+    } else {
+      await screen.findByText('再試行');
+      expect(screen.queryByRole('heading', { name: 'ログイン' })).toBeNull();
+    }
+    expect(requests).toHaveLength(0);
+    expect(location.hash).toBe(list);
+  },
+);
+it('stops at the last identity read before asset dispatch on 401', async () => {
+  const { requests } = mount(
+    list,
+    () => Response.json(page),
+    'ADMIN',
+    epoch,
+    (n) => (n === 4 ? Response.json({}, { status: 401 }) : undefined),
+  );
+  await screen.findByRole('heading', { name: 'ログイン' });
+  expect(requests).toHaveLength(0);
+});
+it('distinguishes unset values from literal markers on both sides', async () => {
+  let reads = 0;
+  mount(url + '/edit', (r) =>
+    r.method === 'PATCH'
+      ? Response.json({ code: 'ASSET_VERSION_CONFLICT' }, { status: 409 })
+      : Response.json(
+          ++reads === 1
+            ? row
+            : {
+                ...row,
+                version: 4,
+                model: '—',
+                manufacturer: null,
+                notes: '未設定',
+              },
+        ),
+  );
+  await screen.findByDisplayValue(row.name);
+  change('メーカー', '—');
+  change('型番', '　');
+  fireEvent.click(button('保存'));
+  fireEvent.click(await screen.findByText('最新の内容を取得'));
+  await screen.findByText('最新の版を基に再編集');
+  const cells = (label: string) =>
+    Array.from(
+      screen
+        .getByRole('rowheader', { name: label })
+        .parentElement!.querySelectorAll('td'),
+      (c) => c.textContent,
+    );
+  expect(cells('メーカー')).toEqual(['「—」', '未設定']);
+  expect(cells('型番')).toEqual(['未設定', '「—」']);
+  expect(cells('備考')).toEqual(['未設定', '「未設定」']);
+  expect((input('型番') as HTMLInputElement).value).toBe('　');
+});

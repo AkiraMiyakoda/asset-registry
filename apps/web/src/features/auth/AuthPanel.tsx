@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import type { components } from '../../api/generated/schema';
+
 import { api } from '../../api/client';
 
-type Identity = components['schemas']['Identity'];
+import {
+  lockName,
+  timeoutMs,
+  sameSession,
+  snapshot,
+  type Snapshot,
+} from './session';
+import { confirmedRoute, discardSearch, list } from '../assets/model';
+import { Assets } from '../assets/Assets';
 type State = 'checking' | 'signed-out' | 'signed-in' | 'unavailable';
-
-type Snapshot = { identity: Identity; csrf: string };
-const lockName = 'asset-registry-auth';
-const timeoutMs = 8000;
-
 function retryTime(value: string | null): string | undefined {
   if (!value || !/^\d{1,8}$/.test(value)) return;
   const seconds = Number(value);
@@ -17,33 +20,9 @@ function retryTime(value: string | null): string | undefined {
   return new Date(Date.now() + seconds * 1000).toLocaleTimeString('ja-JP');
 }
 
-async function snapshot(signal: AbortSignal): Promise<Snapshot | undefined> {
-  const user = await api.GET('/api/v1/auth/me', { signal, cache: 'no-store' });
-  if (user.response.status === 401) return;
-  if (!user.data) throw new Error('Authentication unavailable');
-  const csrf = await api.GET('/api/v1/auth/csrf', {
-    signal,
-    cache: 'no-store',
-  });
-  if (csrf.response.status === 401) return;
-  if (!csrf.data) throw new Error('Authentication unavailable');
-  const confirmed = await api.GET('/api/v1/auth/me', {
-    signal,
-    cache: 'no-store',
-  });
-  if (
-    !confirmed.data ||
-    confirmed.data.user.id !== user.data.user.id ||
-    confirmed.data.expires_at !== user.data.expires_at
-  ) {
-    throw new Error('Authentication changed');
-  }
-  return { identity: confirmed.data, csrf: csrf.data.csrf_token };
-}
-
 export function AuthPanel() {
   const [state, setState] = useState<State>('checking');
-  const [identity, setIdentity] = useState<Identity>();
+  const [session, setIdentity] = useState<Snapshot>();
   const [message, setMessage] = useState('');
   const [pending, setPending] = useState(false);
   const current = useRef<Snapshot | undefined>(undefined);
@@ -52,11 +31,34 @@ export function AuthPanel() {
   const channel = useRef<BroadcastChannel | undefined>(undefined);
   const alert = useRef<HTMLDivElement>(null);
 
+  const identity = session?.identity;
+  const [route, setRoute] = useState({
+    hash: '',
+    generation: 0,
+    signal: new AbortController().signal,
+  });
+  const lifetime = useRef<AbortController | undefined>(undefined);
+  const protectedUI = useRef<HTMLDivElement>(null);
+  const generation = useRef(0);
   const show = useCallback((view?: Snapshot) => {
     current.current = view;
-    setIdentity(view?.identity);
+    lifetime.current?.abort();
+    const controller = new AbortController();
+    lifetime.current = controller;
+    setRoute({
+      hash: view ? confirmedRoute(view.identity.session_epoch) : '',
+      generation: ++generation.current,
+      signal: controller.signal,
+    });
+    setIdentity(view);
     setState(view ? 'signed-in' : 'signed-out');
   }, []);
+
+  const signedOut = useCallback(() => {
+    discardSearch();
+    show();
+    setMessage('');
+  }, [show]);
 
   const run = useCallback(
     async (
@@ -73,6 +75,7 @@ export function AuthPanel() {
       setPending(write);
       try {
         if (!navigator.locks) {
+          discardSearch();
           show();
           setState('unavailable');
           setMessage(
@@ -87,6 +90,7 @@ export function AuthPanel() {
         );
       } catch {
         if (work.current !== controller) return;
+        discardSearch();
         show();
         setState('unavailable');
         if (write) channel.current?.postMessage('changed');
@@ -107,17 +111,56 @@ export function AuthPanel() {
     [show],
   );
 
-  const refresh = useCallback(() => {
-    show();
-    setState('checking');
-    void run(async (signal, live) => {
-      const view = await snapshot(signal);
-      if (live()) {
-        show(view);
-        setMessage('');
+  const refresh = useCallback(
+    (preserve = false, rejected?: Snapshot) => {
+      const prior = preserve ? current.current : undefined;
+      if (protectedUI.current) protectedUI.current.hidden = true;
+      if (!prior) {
+        show();
+        setState('checking');
       }
-    });
-  }, [run, show]);
+      setMessage('');
+      const hash = location.hash;
+      void run(async (signal, live) => {
+        if (!live() || location.hash !== hash) return;
+        const view = await snapshot(signal);
+        if (!live() || location.hash !== hash) return;
+        if (!view) discardSearch();
+        if (rejected && sameSession(rejected, view))
+          throw new Error('Session rejected');
+        if (
+          prior &&
+          sameSession(prior, view) &&
+          history.state?.session_epoch === prior.identity.session_epoch
+        ) {
+          if (protectedUI.current) protectedUI.current.hidden = false;
+        } else show(view);
+      });
+    },
+    [run, show],
+  );
+
+  const navigate = useCallback(
+    (hash: string) => {
+      const view = current.current;
+      if (!view) return;
+      if (hash !== location.hash)
+        history.pushState(
+          { session_epoch: view.identity.session_epoch },
+          '',
+          hash,
+        );
+      refresh();
+    },
+    [refresh],
+  );
+
+  useEffect(() => {
+    if (session && protectedUI.current) {
+      protectedUI.current.hidden = false;
+      protectedUI.current.querySelector<HTMLElement>('h2')?.focus();
+    }
+  }, [session, route]);
 
   useEffect(() => {
     const bus =
@@ -126,16 +169,38 @@ export function AuthPanel() {
         : undefined;
     channel.current = bus;
     const onResume = () => {
-      if (!document.hidden && !writing.current) refresh();
+      if (!document.hidden && !writing.current) refresh(true);
     };
     const onChange = (event: MessageEvent) => {
       if (event.data === 'changed') refresh();
     };
+    const hide = () => {
+      if (protectedUI.current) protectedUI.current.hidden = true;
+      work.current?.abort();
+      work.current = undefined;
+      writing.current = false;
+      show();
+      setState('checking');
+    };
+    const transition = () => refresh();
+    const hashChanged = (e: HashChangeEvent) => {
+      if (e.newURL && e.newURL !== location.href) return;
+      transition();
+    };
+    window.addEventListener('pagehide', hide);
+    window.addEventListener('pageshow', transition);
+    window.addEventListener('popstate', transition);
+    window.addEventListener('hashchange', hashChanged);
     bus?.addEventListener('message', onChange);
     window.addEventListener('focus', onResume);
     document.addEventListener('visibilitychange', onResume);
     refresh();
     return () => {
+      lifetime.current?.abort();
+      window.removeEventListener('pagehide', hide);
+      window.removeEventListener('pageshow', transition);
+      window.removeEventListener('popstate', transition);
+      window.removeEventListener('hashchange', hashChanged);
       window.removeEventListener('focus', onResume);
       document.removeEventListener('visibilitychange', onResume);
       bus?.close();
@@ -144,7 +209,7 @@ export function AuthPanel() {
       work.current = undefined;
       controller?.abort();
     };
-  }, [refresh]);
+  }, [refresh, show]);
 
   useEffect(() => {
     if (message) alert.current?.focus();
@@ -178,7 +243,13 @@ export function AuthPanel() {
       if (data || response.status === 409) {
         if (data) channel.current?.postMessage('changed');
         const view = await snapshot(signal);
-        if (live()) show(view);
+        if (live()) {
+          if (!view) return signedOut();
+          if (data && data.session_epoch !== view.identity.session_epoch)
+            throw new Error('Session changed');
+          history.replaceState(null, '', list);
+          show(view);
+        }
       } else {
         showError(
           response.status,
@@ -195,15 +266,17 @@ export function AuthPanel() {
   ) {
     const displayed = current.current;
     if (writing.current || !displayed) return;
+    if (path === '/api/v1/auth/logout') {
+      show();
+      setState('checking');
+      discardSearch();
+    }
     setMessage('');
     void run(async (signal, live) => {
       const view = await snapshot(signal);
       if (!live()) return;
-      if (
-        !view ||
-        view.identity.user.id !== displayed.identity.user.id ||
-        view.csrf !== displayed.csrf
-      ) {
+      if (!view) return signedOut();
+      if (!sameSession(displayed, view)) {
         show();
         setState('unavailable');
         setMessage('認証状態が変更されました。状態を再確認してください。');
@@ -234,6 +307,11 @@ export function AuthPanel() {
             : '再ログインしてください。',
         );
         if (result.response.status === 403) setState('unavailable');
+      } else if (path === '/api/v1/auth/logout') {
+        setState('unavailable');
+        setMessage(
+          'ログアウトできたか確認できません。状態を再確認してください。',
+        );
       } else {
         showError(
           result.response.status,
@@ -275,11 +353,12 @@ export function AuthPanel() {
       {state === 'checking' && <p>認証状態を確認しています。</p>}
       {state === 'unavailable' && (
         <p>
-          認証に接続できません。 <button onClick={refresh}>再試行</button>
+          認証に接続できません。{' '}
+          <button onClick={() => refresh()}>再試行</button>
         </p>
       )}
       {state === 'signed-out' && (
-        <form onSubmit={signIn}>
+        <form className="card login" onSubmit={signIn}>
           <h2>ログイン</h2>
           <label>
             メールアドレス
@@ -297,59 +376,81 @@ export function AuthPanel() {
           <button disabled={pending}>ログイン</button>
         </form>
       )}
-      {state === 'signed-in' && identity && (
-        <>
-          <h2>アカウント</h2>
-          <p>
-            {identity.user.display_name} ({identity.user.role})
-          </p>
-          <p>メールアドレス {identity.user.email}</p>
-          <p>
-            セッション有効期限{' '}
-            <time dateTime={identity.expires_at}>
-              {new Date(identity.expires_at).toLocaleString('ja-JP', {
-                timeZone: 'Asia/Tokyo',
-              })}
-            </time>
-          </p>
-          <button
-            disabled={pending}
-            onClick={() => protectedAction('/api/v1/auth/logout')}
-          >
-            ログアウト
-          </button>
-          <form onSubmit={changePassword}>
-            <h3>パスワード変更</h3>
-            <label>
-              現在のパスワード
-              <input
-                name="current"
-                required
-                type="password"
-                autoComplete="current-password"
-              />
-            </label>
-            <label>
-              新しいパスワード
-              <input
-                name="next"
-                required
-                type="password"
-                autoComplete="new-password"
-              />
-            </label>
-            <label>
-              新しいパスワードの確認
-              <input
-                name="confirm"
-                required
-                type="password"
-                autoComplete="new-password"
-              />
-            </label>
-            <button disabled={pending}>変更する</button>
-          </form>
-        </>
+      {state === 'signed-in' && identity && session && (
+        <div ref={protectedUI} key={route.generation}>
+          <nav aria-label="メイン">
+            <a
+              href={list}
+              aria-current={route.hash.startsWith(list) ? 'page' : undefined}
+            >
+              資産一覧
+            </a>
+            <a
+              href="#/account"
+              aria-current={route.hash === '#/account' ? 'page' : undefined}
+            >
+              アカウント
+            </a>
+            <span>
+              {identity.user.display_name} ({identity.user.role})
+            </span>
+            <button
+              disabled={pending}
+              onClick={() => protectedAction('/api/v1/auth/logout')}
+            >
+              ログアウト
+            </button>
+          </nav>
+          {route.hash === '#/account' ? (
+            <div className="card account">
+              <h2 tabIndex={-1}>アカウント</h2>
+              <p>メールアドレス {identity.user.email}</p>
+              <p>
+                セッション有効期限{' '}
+                <time dateTime={identity.expires_at}>
+                  {new Date(identity.expires_at).toLocaleString('ja-JP', {
+                    timeZone: 'Asia/Tokyo',
+                  })}
+                </time>
+              </p>
+              <form onSubmit={changePassword}>
+                <h3>パスワード変更</h3>
+                <label>
+                  現在のパスワード
+                  <input
+                    name="current"
+                    required
+                    type="password"
+                    autoComplete="current-password"
+                  />
+                </label>
+                <label>
+                  新しいパスワード
+                  <input
+                    name="next"
+                    required
+                    type="password"
+                    autoComplete="new-password"
+                  />
+                </label>
+                <label>
+                  新しいパスワードの確認
+                  <input
+                    name="confirm"
+                    required
+                    type="password"
+                    autoComplete="new-password"
+                  />
+                </label>
+                <button disabled={pending}>変更する</button>
+              </form>
+            </div>
+          ) : (
+            <Assets
+              access={{ ...route, view: session, navigate, refresh, signedOut }}
+            />
+          )}
+        </div>
       )}
     </section>
   );
