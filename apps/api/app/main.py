@@ -4,8 +4,8 @@ from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from sqlalchemy.orm import sessionmaker
 
-from app.api.auth import LimitAuthBody, auth_boundary, validation_error
 from app.api.auth import router as auth_router
+from app.api.common import LimitJsonBody, api_boundary, validation_error
 from app.api.health import router as health_router
 from app.auth.security import AuthSettings
 from app.auth.service import AuthService
@@ -75,9 +75,9 @@ def create_app() -> FastAPI:
     )
     application.include_router(health_router)
     application.include_router(auth_router)
-    application.middleware("http")(auth_boundary)
+    application.middleware("http")(api_boundary)
     application.add_exception_handler(RequestValidationError, validation_error)
-    application.add_middleware(LimitAuthBody)
+    application.add_middleware(LimitJsonBody)
     return application
 
 

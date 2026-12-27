@@ -124,11 +124,11 @@ def test_unexpected_json_parser_failure_stays_correlated_500(monkeypatch, caplog
     import httpx
     import uvicorn
 
-    from app.api import auth
+    from app.api import common
     from app.main import create_app
 
     monkeypatch.setattr(
-        auth,
+        common,
         "json",
         SimpleNamespace(
             loads=Mock(side_effect=RuntimeError("synthetic internal error")), dumps=json.dumps

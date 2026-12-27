@@ -1,17 +1,21 @@
 import os
+import time
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from pathlib import Path
 from threading import Barrier
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
+from fastapi import Request
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
+from app.api.common import Input, authorized_write, require_reader
+from app.auth.authorization import Permission, authorize, history_owner, lock_users
 from app.auth.security import HASH, AuthSettings
-from app.auth.service import AuthService, Denied, audit
+from app.auth.service import AuthService, Denied, audit, invalidate_sessions
 from app.cli.bootstrap_admin import create_admin
 from app.main import create_app
 from app.persistence.database import DatabaseSettings, create_database_engine
@@ -684,3 +688,247 @@ def test_capacity_rechecks_reclaimed_target(auth_environment, count, expired, pa
                 )
                 <= 20000
             )
+
+
+@pytest.fixture
+def protected_app(auth_environment):
+    """Routes and objects exist only in this disposable test environment."""
+    _, migrator = auth_environment
+    app = create_app()
+    with migrator.begin() as conn:
+        conn.execute(text("CREATE TABLE asset_registry.test_records (id serial, owner_id uuid)"))
+        conn.execute(
+            text(
+                "GRANT SELECT, INSERT, UPDATE (owner_id) ON asset_registry.test_records TO asset_app"
+            )
+        )
+        conn.execute(
+            text("GRANT USAGE ON SEQUENCE asset_registry.test_records_id_seq TO asset_app")
+        )
+
+    @app.patch("/api/v1/probe")
+    def write(request: Request, body: Input, fail: bool = False):
+        with authorized_write(request, Permission.ASSET_CREATE) as (conn, actor):
+            conn.execute(
+                text("INSERT INTO asset_registry.test_records(owner_id) VALUES (:id)"),
+                {"id": actor.user_id},
+            )
+            if fail:
+                raise RuntimeError("private test detail")
+        return {}
+
+    @app.get("/api/v1/probe")
+    def page(request: Request, page: int = 1):
+        owner = history_owner(require_reader(request))
+        with request.app.state.auth.engine.connect() as conn:
+            clause = "" if owner is None else " WHERE owner_id=:owner"
+            params = {"owner": owner, "offset": page - 1}
+            total = conn.scalar(
+                text("SELECT count(*) FROM asset_registry.test_records" + clause), params
+            )
+            items = conn.scalars(
+                text(
+                    "SELECT id FROM asset_registry.test_records"
+                    + clause
+                    + " ORDER BY id LIMIT 1 OFFSET :offset"
+                ),
+                params,
+            ).all()
+            return {"items": items, "total": total}
+
+    @app.get("/api/v1/probe/{record_id}")
+    def detail(request: Request, record_id: int):
+        actor = require_reader(request)
+        with request.app.state.auth.engine.connect() as conn:
+            owner = conn.scalar(
+                text("SELECT owner_id FROM asset_registry.test_records WHERE id=:id"),
+                {"id": record_id},
+            )
+            if owner is None:
+                raise Denied(404, "NOT_FOUND")
+            authorize(actor, Permission.HISTORY_DETAIL, owner_id=owner)
+            return {"id": record_id}
+
+    try:
+        with TestClient(app, base_url=ORIGIN, client=("127.0.0.1", 10000)) as client:
+            yield client, migrator
+    finally:
+        with migrator.begin() as conn:
+            conn.execute(text("DROP TABLE asset_registry.test_records"))
+
+
+def change_role(conn, user_id, role):
+    # M3 will own the role mutation and ADMIN-set constraint.
+    lock_users(conn, {user_id})
+    conn.execute(
+        text("UPDATE asset_registry.users SET role=:role WHERE id=:id"),
+        {"id": user_id, "role": role},
+    )
+    invalidate_sessions(conn, user_id)
+
+
+def headers_for(client):
+    return {"Origin": ORIGIN, "X-CSRF-Token": client.get("/api/v1/auth/csrf").json()["csrf_token"]}
+
+
+def test_protected_http_boundary(protected_app, caplog):
+    client, db = protected_app
+    path = "/api/v1/probe"
+    assert client.get(path).status_code == 401
+    user_id = UUID(login(client).json()["user"]["id"])
+    headers = headers_for(client)
+    assert client.patch(path, json={}, headers={"Origin": ORIGIN}).status_code == 403
+    assert (
+        client.patch(
+            path, json={}, headers={**headers, "Origin": "https://other.invalid"}
+        ).status_code
+        == 403
+    )
+    assert (
+        client.patch(path, json={"role": "ADMIN", "id": str(user_id)}, headers=headers).status_code
+        == 422
+    )
+    assert (
+        client.patch(
+            path, content=b"{", headers={**headers, "Content-Type": "application/json"}
+        ).status_code
+        == 422
+    )
+    assert client.patch(path, content=b"{}", headers=headers).status_code == 415
+    with caplog.at_level("INFO", logger="uvicorn.error"):
+        error = client.patch(path + "?fail=true", json={}, headers=headers)
+    assert error.status_code == 500
+    assert error.json()["request_id"] == error.headers["X-Request-ID"]
+    assert error.headers["X-Request-ID"] in caplog.text
+    assert "private test detail" not in caplog.text
+    assert client.get(path).json()["total"] == 0
+    assert client.patch(path, json={}, headers=headers).status_code == 200
+    with db.begin() as conn:
+        conn.execute(
+            text("INSERT INTO asset_registry.test_records(owner_id) VALUES (:id)"), {"id": uuid4()}
+        )
+        conn.execute(
+            text("INSERT INTO asset_registry.test_records(owner_id) VALUES (:id)"), {"id": user_id}
+        )
+    assert client.get(path).json()["total"] == 3
+    with db.begin() as conn:
+        change_role(conn, user_id, "MEMBER")
+    assert client.patch(path, json={}, headers=headers).status_code == 401
+    assert login(client).json()["user"]["role"] == "MEMBER"
+    assert client.patch(path, json={}, headers=headers_for(client)).status_code == 403
+    service = client.app.state.auth
+    token = client.cookies[service.config.cookie]
+    csrf = headers_for(client)["X-CSRF-Token"]
+
+    def load_owner(record_id):
+        return lambda conn: conn.scalar(
+            text("SELECT owner_id FROM asset_registry.test_records WHERE id=:id FOR UPDATE"),
+            {"id": record_id},
+        )
+
+    with service.authorized_write(
+        token, csrf, Permission.RETURN, owner_under_lock=load_owner(2)
+    ) as (_, actor):
+        assert actor.user_id == user_id
+    with pytest.raises(Denied) as rejected:
+        with service.authorized_write(
+            token, csrf, Permission.RETURN, owner_under_lock=load_owner(3)
+        ):
+            pytest.fail("foreign record was allowed")
+    assert rejected.value.status == 403
+    assert client.get(path).json() == {"items": [2], "total": 2}
+    assert client.get(path + "?page=2").json() == {"items": [4], "total": 2}
+    assert client.get(path + "?page=3").json() == {"items": [], "total": 2}
+    assert client.get(path + "/2").json() == {"id": 2}
+    hidden, missing = client.get(path + "/3"), client.get(path + "/999")
+    assert hidden.status_code == missing.status_code == 404
+    assert hidden.json() | {"request_id": None} == missing.json() | {"request_id": None}
+    with db.begin() as conn:
+        assert conn.scalar(text("SELECT count(*) FROM asset_registry.test_records")) == 3
+        change_role(conn, user_id, "ADMIN")
+    assert client.get(path).status_code == 401
+    assert login(client).json()["user"]["role"] == "ADMIN"
+    assert client.patch(path, json={}, headers=headers_for(client)).status_code == 200
+
+
+def wait_for_blocked_writer(conn):
+    deadline = time.monotonic() + 1.5
+    while time.monotonic() < deadline:
+        if conn.scalar(
+            text("""
+            SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+              WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid)))
+        """)
+        ):
+            return
+        time.sleep(0.01)
+    pytest.fail("writer never waited on the expected lock")
+
+
+@pytest.mark.parametrize("mutation", ["role", "disable", "expire", "version", "logout"])
+def test_mutation_wins_before_authorization(protected_app, mutation):
+    client, db = protected_app
+    user_id = UUID(login(client).json()["user"]["id"])
+    headers = headers_for(client)
+    assert client.get("/api/v1/probe").status_code == 200
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with db.begin() as conn:
+            lock_users(conn, {user_id})
+            if mutation == "role":
+                change_role(conn, user_id, "MEMBER")
+            elif mutation == "disable":
+                conn.execute(text("UPDATE asset_registry.users SET is_active=false"))
+            elif mutation == "version":
+                conn.execute(text("UPDATE asset_registry.users SET auth_version=auth_version+1"))
+            elif mutation == "expire":
+                conn.execute(
+                    text(
+                        "UPDATE asset_registry.sessions SET expires_at=created_at+interval '1 microsecond'"
+                    )
+                )
+            else:
+                conn.execute(
+                    text("UPDATE asset_registry.sessions SET revoked_at=clock_timestamp()")
+                )
+            future = pool.submit(client.patch, "/api/v1/probe", json={}, headers=headers)
+            wait_for_blocked_writer(conn)
+        assert future.result(timeout=5).status_code == 401
+    with db.connect() as conn:
+        assert conn.scalar(text("SELECT count(*) FROM asset_registry.test_records")) == 0
+
+
+def test_authorized_write_wins_then_all_devices_revoked(protected_app):
+    client, db = protected_app
+    user_id = UUID(login(client).json()["user"]["id"])
+    service = client.app.state.auth
+    _, _, other = service.login(EMAIL, OLD, b"192.0.2.20", uuid4(), None)
+    token = client.cookies[service.config.cookie]
+    csrf = headers_for(client)["X-CSRF-Token"]
+
+    def demote():
+        with db.begin() as conn:
+            change_role(conn, user_id, "MEMBER")
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with service.authorized_write(token, csrf, Permission.ASSET_EDIT) as (conn, actor):
+            assert actor.user_id == user_id
+            future = pool.submit(demote)
+            wait_for_blocked_writer(conn)
+            conn.execute(
+                text("INSERT INTO asset_registry.test_records(owner_id) VALUES (:id)"),
+                {"id": user_id},
+            )
+        future.result(timeout=5)
+    with db.connect() as conn:
+        assert conn.scalar(text("SELECT auth_version FROM asset_registry.users")) == 2
+        assert conn.scalar(text("SELECT count(*) FROM asset_registry.test_records")) == 1
+        assert (
+            conn.scalar(
+                text("SELECT count(*) FROM asset_registry.sessions WHERE revoked_at IS NOT NULL")
+            )
+            == 2
+        )
+        for secret in (token, other):
+            with pytest.raises(Denied) as caught:
+                service.require(conn, secret)
+            assert caught.value.status == 401
