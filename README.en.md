@@ -4,7 +4,7 @@
 
 Asset Registry is a portfolio project for building a web app and REST API to track equipment, loans, and returns at a fictional small company. It demonstrates AI-assisted software development from requirements and design through testing, review, release, and operations. A human maintainer owns the final decisions.
 
-On December 28, 2026, the maintainer approved completion of **M1-07 (authentication and authorization testing)** after the first independent review. [Verification and final approval](docs/m1-07-verification.md#人間による最終承認)
+On December 28, 2026, the maintainer approved completion of **M1-08 and milestone M1** after the first independent review. Verification combined an isolated fresh clone on an existing Linux host with GitHub Actions. The maintainer accepted the limitation that installation on a fresh OS remains unverified. [Verification and final approval](docs/m1-08-verification.md#人間による最終承認)
 
 The Japanese web UI shows API connectivity. With authentication enabled, users can sign in, view their email address and session expiry, change their own password, and sign out. The API returns the current user's profile and records authentication events in the audit log. An interactive CLI creates the initial administrator.
 
@@ -84,18 +84,25 @@ Start the API and web development servers from the repository root in separate t
 npm --prefix apps/web run dev
 ```
 
-Open [the web app](http://127.0.0.1:5173/). The page displays a loading state followed by a connection result in Japanese. Stop the API and reload the page to see the connection error. Vite forwards same-origin requests to `/healthz` and paths under `/api/v1` to the API.
+Open [the web app](http://127.0.0.1:5173/). The page displays a loading state followed by a connection result in Japanese. Keep both servers running and check the responses below in another terminal. Vite forwards same-origin requests to `/healthz` and paths under `/api/v1` to the API.
 
 ```sh
 curl -fsS http://127.0.0.1:8000/healthz
 curl -fsS http://127.0.0.1:8000/openapi.json
+```
+
+The health check returns `{"status":"ok"}` and the OpenAPI endpoint returns JSON. After checking both responses, stop only the API and reload the web page to verify the connection error.
+
+The API starts with its OpenAPI JSON endpoint enabled. Set `ASSET_REGISTRY_OPENAPI_ENABLED=false` in the API process environment to disable it. [The example file](apps/api/.env.example) documents the setting.
+
+### Type checking and build
+
+```sh
 npm --prefix apps/web run typecheck
 npm --prefix apps/web run build
 ```
 
-The health response is `{"status":"ok"}`. Run `npm --prefix apps/web run check` to run both type checking and the build. The build writes to `apps/web/dist/`. To serve the build outside Vite development, route `/healthz` and paths under `/api/v1` to the API at the same origin.
-
-The API starts with its OpenAPI JSON endpoint enabled. Set `ASSET_REGISTRY_OPENAPI_ENABLED=false` in the API process environment to disable it. [The example file](apps/api/.env.example) documents the setting.
+Run `npm --prefix apps/web run check` to run both type checking and the build. The build writes to `apps/web/dist/`. To serve the build outside Vite development, route `/healthz` and paths under `/api/v1` to the API at the same origin.
 
 ### OpenAPI contract
 

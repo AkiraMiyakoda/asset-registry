@@ -4,7 +4,7 @@
 
 Asset Registry は、架空の小規模企業で備品の管理と貸出・返却を行う Web アプリケーションと REST API を題材にしたポートフォリオです。要求分析、設計、テスト、レビュー、リリース、運用を通じて、AI を活用したソフトウェア開発の進め方を示します。最終判断は人間の管理者が担います。
 
-2026年12月28日、プロジェクト管理者は第1回独立レビューを確認し、**M1-07（認証・認可の総合検証）** の完了を承認しました。[検証結果と最終承認](docs/m1-07-verification.md#人間による最終承認)
+2026年12月28日、プロジェクト管理者は第1回独立レビューを確認し、**M1-08 と M1 全体の完了**を承認しました。既存 Linux 上の隔離した新規 clone と GitHub Actions で開発基盤を検証しました。新規 OS での導入は未検証で、管理者はこの制約を受容しています。[検証結果と最終承認](docs/m1-08-verification.md#人間による最終承認)
 
 日本語の Web 画面で API の接続状態を確認できます。認証を有効にすると、ログイン、本人のメールアドレスとセッション有効期限の確認、本人によるパスワード変更、ログアウトができます。API はログイン中の本人情報を返し、認証イベントを監査ログに記録します。初期管理者は対話式 CLI で作成します。
 
@@ -84,18 +84,25 @@ npm --prefix apps/web ci
 npm --prefix apps/web run dev
 ```
 
-[Web 画面](http://127.0.0.1:5173/)を開くと、接続中の表示に続いて API の接続結果が表示されます。API を停止して画面を再読み込みすると通信失敗を確認できます。Vite は同一オリジンの `/healthz` と `/api/v1` 以下へのリクエストを API に転送します。
+[Web 画面](http://127.0.0.1:5173/)を開くと、接続中の表示に続いて API の接続結果が表示されます。Web と API を起動したまま、別の端末で次の応答を確認します。Vite は同一オリジンの `/healthz` と `/api/v1` 以下へのリクエストを API に転送します。
 
 ```sh
 curl -fsS http://127.0.0.1:8000/healthz
 curl -fsS http://127.0.0.1:8000/openapi.json
+```
+
+ヘルスチェックは `{"status":"ok"}`、OpenAPI は JSON を返します。両方を確認したら、API だけを停止し、Web 画面を再読み込みして通信失敗の表示を確認します。
+
+API 起動時は OpenAPI JSON を取得できます。無効にするには、API プロセスの環境変数に `ASSET_REGISTRY_OPENAPI_ENABLED=false` を設定します。設定は[環境変数の例](apps/api/.env.example)を参照してください。
+
+### 型検査とビルド
+
+```sh
 npm --prefix apps/web run typecheck
 npm --prefix apps/web run build
 ```
 
-ヘルスチェックの応答は `{"status":"ok"}` です。型検査とビルドをまとめて実行するには `npm --prefix apps/web run check` を使います。成果物の出力先は `apps/web/dist/` です。Vite の開発サーバー以外で配信する場合は、同一オリジンの `/healthz` と `/api/v1` 以下を API に転送します。
-
-API 起動時は OpenAPI JSON を取得できます。無効にするには、API プロセスの環境変数に `ASSET_REGISTRY_OPENAPI_ENABLED=false` を設定します。設定は[環境変数の例](apps/api/.env.example)を参照してください。
+型検査とビルドをまとめて実行するには `npm --prefix apps/web run check` を使います。成果物の出力先は `apps/web/dist/` です。Vite の開発サーバー以外で配信する場合は、同一オリジンの `/healthz` と `/api/v1` 以下を API に転送します。
 
 ### OpenAPI 契約
 

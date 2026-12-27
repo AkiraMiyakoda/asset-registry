@@ -24,7 +24,7 @@
 
 ### M1-08 開発環境の再現性と M1 完了レビュー
 
-[Issue #13](https://github.com/AkiraMiyakoda/asset-registry/issues/13)・[検証記録](m1-08-verification.md)。M1-1 と M1-2 の横断確認を実施。2026-12-28 に管理者は既存 Linux 上の隔離 clone と GitHub Actions を併用する判定方法を承認し、新規 OS 未検証の制約を受容した。独立レビュー・人間の最終承認待ち。M1 全体の完了は未確定。
+[Issue #13](https://github.com/AkiraMiyakoda/asset-registry/issues/13)・[検証記録](m1-08-verification.md)。M1-1 と M1-2 の横断確認を実施。2026-12-28 に管理者は既存 Linux 上の隔離 clone と GitHub Actions を併用する判定方法を承認し、新規 OS 未検証の制約を受容した。同日、第1回独立レビューを確認した管理者が [M1-08 と M1 全体の完了を承認](m1-08-verification.md#人間による最終承認)した。AC-02・11 の業務別受入は各機能の実装時、AC-13 の復元演習は M5 に引き継ぐ。
 
 ### M1-2 の進捗
 

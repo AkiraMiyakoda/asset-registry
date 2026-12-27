@@ -20,4 +20,8 @@ M1-06 の承認後の変更は完了記録と関連文書に限定した。日�
 
 [Issue #13](https://github.com/AkiraMiyakoda/asset-registry/issues/13)。管理者は新規 VM を調達せず、既存 Linux ホスト上の隔離 clone と GitHub Actions を組み合わせる計画を承認した。新規 OS 未検証の制約を受容し、既存の品質基準を維持してポートフォリオ全体の完成を優先する。
 
-Codex で [M1 の証跡と再現結果](m1-08-verification.md)を整理し、日英 README の初回導入・停止手順と、DB 開発手順の認証追加後の巻き戻し条件を更新した。製品・試験・契約・依存・CI は変更していない。独立レビューと管理者の完了承認は未実施。
+Codex で [M1 の証跡と再現結果](m1-08-verification.md)を整理し、日英 README の初回導入・停止手順と、DB 開発手順の認証追加後の巻き戻し条件を更新した。製品・試験・契約・依存・CI は変更していない。
+
+### M1 の完了承認
+
+[PR #14](https://github.com/AkiraMiyakoda/asset-registry/pull/14) の [第1回独立レビュー](reviews/m1-08-summary.md)は Low 1件、必須修正0件。管理者は [M1-08 と M1 全体の完了](m1-08-verification.md#人間による最終承認)を承認し、第2回レビューは不要と判断した。Codex は任意改善 M108-01 を日英 README に反映し、稼働中の正常応答と API 停止後の再読み込みを順に確認した。修正後の独立再確認は行っていない。PR のマージには管理者の最終差分確認を要する。
