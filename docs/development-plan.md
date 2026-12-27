@@ -28,6 +28,7 @@
 | --- | --- | --- |
 | M1-05 ユーザーモデル・認証基盤 | 完了（2026-12-24 人間承認） | [検証・全4回のレビューと最終承認](m1-05-verification.md#人間による最終承認)・[開発記録](development-log-2026-12-24.md)。FR-002 は未認証の拒否、本人の特定、現在の状態取得まで。業務 API の認可は M1-06、総合検証は M1-07 に引き継ぐ。 |
 | M1-06 ロールベースのアクセス制御 | 完了（2026-12-28 人間承認） | [Issue #8](https://github.com/AkiraMiyakoda/asset-registry/issues/8)・[ADR-0014](adr/0014-authorization.md)・[検証と最終承認](m1-06-verification.md#人間による最終承認)・[開発記録](development-log-2026-12-28.md)。業務別の受入は各機能で行う。 |
+| M1-07 認証・認可の統合検証と E2E | 自己検証・レビュー段階 | [Issue #11](https://github.com/AkiraMiyakoda/asset-registry/issues/11)・[要求対応と検証記録](m1-07-verification.md)。認証 API と共通認可基盤を対象とし、業務別の受入は各機能で行う。 |
 
 ### 登録候補一覧
 

@@ -3,8 +3,9 @@ from unittest.mock import Mock
 
 import pytest
 from fastapi import Response
+from pydantic import ValidationError
 
-from app.api.auth import cookie
+from app.api.auth import ChangePassword, Login, cookie
 from app.auth.security import AuthSettings, Busy, HashSlots, keyed, normalize_email, normalize_name
 from app.cli import bootstrap_admin
 
@@ -18,6 +19,24 @@ def test_email_and_display_name():
     for name in ("  ", "A\x00B", "x" * 81):
         with pytest.raises(ValueError, match="Invalid name"):
             normalize_name(name)
+
+
+@pytest.mark.parametrize("length", [11, 12, 128, 129])
+def test_password_lengths_in_unicode_code_points(length):
+    value = "🔑" * length
+    if length in (12, 128):
+        Login(email="test@example.com", password=value)
+        ChangePassword(current_password=value, new_password=value)
+    else:
+        with pytest.raises(ValidationError) as login_error:
+            Login(email="test@example.com", password=value)
+        with pytest.raises(ValidationError) as change_error:
+            ChangePassword(current_password=value, new_password=value)
+        assert [e["loc"] for e in login_error.value.errors()] == [("password",)]
+        assert {e["loc"] for e in change_error.value.errors()} == {
+            ("current_password",),
+            ("new_password",),
+        }
 
 
 def test_key_files_and_production_cookie(tmp_path, monkeypatch):

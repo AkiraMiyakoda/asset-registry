@@ -10,9 +10,13 @@ function deferred() {
   return { promise, resolve };
 }
 
-async function signIn(page: Page, password: string) {
+async function signIn(
+  page: Page,
+  password: string,
+  email = 'browser@example.com',
+) {
   await page.goto('/');
-  await page.getByLabel('メールアドレス').fill('browser@example.com');
+  await page.getByLabel('メールアドレス').fill(email);
   await page.getByLabel('パスワード', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'ログイン', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'アカウント' })).toBeVisible();
@@ -39,6 +43,7 @@ test('reloads a session, invalidates both devices on password change and logs ou
   try {
     await signIn(page, password);
     await page.reload();
+    await expect(page.getByText('検証管理者 (ADMIN)')).toBeVisible();
     await expect(
       page.getByRole('heading', { name: 'アカウント' }),
     ).toBeVisible();
@@ -57,6 +62,25 @@ test('reloads a session, invalidates both devices on password change and logs ou
   } finally {
     await other.close();
   }
+});
+
+test('a member can change their own password and sign in again', async ({
+  page,
+  users,
+}) => {
+  const email = 'other@example.com';
+  const member = page.getByText('別の検証利用者 (MEMBER)', { exact: true });
+  await signIn(page, users.other, email);
+  await expect(member).toBeVisible();
+  await page.reload();
+  await expect(member).toBeVisible();
+
+  const changed = users.other + '-changed';
+  await changePassword(page, users.other, changed);
+  await signIn(page, changed, email);
+  await expect(member).toBeVisible();
+  await page.getByRole('button', { name: 'ログアウト' }).click();
+  await expect(page.getByRole('heading', { name: 'ログイン' })).toBeVisible();
 });
 
 test('other tab logout clears the old identity and password inputs', async ({

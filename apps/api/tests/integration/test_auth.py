@@ -3,6 +3,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
+from datetime import datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 from queue import Queue
@@ -206,6 +207,114 @@ def test_two_sessions_change_password_and_logout(auth_environment):
             == 204
         )
         assert second.get("/api/v1/auth/me").status_code == 401
+
+
+@pytest.mark.parametrize(
+    ("current", "new", "code"),
+    [
+        (NEW, NEW + " different", "CURRENT_PASSWORD_INVALID"),
+        (OLD, OLD, "PASSWORD_UNCHANGED"),
+    ],
+    ids=["incorrect-current", "unchanged"],
+)
+def test_rejected_password_change_preserves_account(auth_environment, current, new, code):
+    _, db = auth_environment
+    app = create_app()
+    with (
+        TestClient(app, base_url=ORIGIN, client=("127.0.0.1", 10000)) as first,
+        TestClient(create_app(), base_url=ORIGIN, client=("127.0.0.1", 10001)) as other,
+    ):
+        identity = login(first).json()["user"]
+        assert login(other).json()["user"] == identity
+        owner = UUID(identity["id"])
+
+        def credentials():
+            with db.connect() as conn:
+                return conn.execute(
+                    text(
+                        "SELECT password_hash, auth_version FROM asset_registry.users WHERE id=:id"
+                    ),
+                    {"id": owner},
+                ).one()
+
+        before = credentials()
+        result = first.post(
+            "/api/v1/auth/change-password",
+            headers=headers_for(first),
+            json={"current_password": current, "new_password": new},
+        )
+        assert result.status_code == 422 and result.json()["code"] == code
+        assert "set-cookie" not in result.headers
+        if credentials() != before:
+            pytest.fail("Rejected change modified credentials", pytrace=False)
+        for client in (first, other):
+            assert client.get("/api/v1/auth/me").json()["user"] == identity
+        with db.connect() as conn:
+            events = conn.execute(
+                text("""SELECT action, actor_id, target_id, request_id FROM asset_registry.audit_logs
+                        WHERE action IN ('auth.password_changed', 'auth.password_change_failed')""")
+            ).all()
+            assert events == [
+                ("auth.password_change_failed", owner, owner, UUID(result.headers["x-request-id"]))
+            ]
+
+
+def test_logout_revokes_only_current_session(auth_environment):
+    app = create_app()
+    with (
+        TestClient(app, base_url=ORIGIN, client=("127.0.0.1", 10000)) as first,
+        TestClient(create_app(), base_url=ORIGIN, client=("127.0.0.1", 10001)) as other,
+    ):
+        identity = login(first).json()["user"]
+        assert login(other).json()["user"] == identity
+        name = app.state.auth.config.cookie
+        original = first.cookies[name]
+        cookie = {"Cookie": f"{name}={original}"}
+        assert first.get("/api/v1/auth/me", headers=cookie).json()["user"] == identity
+        response = first.post("/api/v1/auth/logout", json={}, headers=headers_for(first))
+        assert response.status_code == 204
+        assert name not in first.cookies
+        # Cookie removal alone must not satisfy the server-side revocation check.
+        previous = first.get("/api/v1/auth/me", headers=cookie)
+        assert previous.status_code == 401 and previous.json()["code"] == "UNAUTHENTICATED"
+        assert other.get("/api/v1/auth/me").json()["user"] == identity
+
+
+def test_absolute_session_expiry(auth_environment):
+    _, db = auth_environment
+
+    def times():
+        with db.connect() as conn:
+            return conn.execute(
+                text("SELECT created_at, expires_at FROM asset_registry.sessions")
+            ).one()
+
+    with TestClient(create_app(), base_url=ORIGIN, client=("127.0.0.1", 10000)) as client:
+        issued = login(client)
+        assert issued.status_code == 200
+        created, expires = times()
+        assert expires - created == timedelta(hours=12)
+        assert datetime.fromisoformat(issued.json()["expires_at"]) == expires
+        assert client.get("/api/v1/auth/csrf").status_code == 200
+        assert client.get("/api/v1/auth/me").json() == issued.json()
+        assert times() == (created, expires)
+
+
+def test_authentication_and_csrf_required_for_password_change(auth_environment):
+    with TestClient(create_app(), base_url=ORIGIN, client=("127.0.0.1", 10000)) as client:
+        path = "/api/v1/auth/change-password"
+        body = {"current_password": OLD, "new_password": NEW}
+        origin = {"Origin": ORIGIN}
+        for result in (
+            client.get("/api/v1/auth/csrf", headers=origin),
+            client.post("/api/v1/auth/logout", headers=origin, json={}),
+            client.post(path, headers=origin, json=body),
+        ):
+            assert result.status_code == 401 and result.json()["code"] == "UNAUTHENTICATED"
+        assert login(client).status_code == 200
+        denied = client.post(path, headers=origin, json=body)
+        assert denied.status_code == 403 and denied.json()["code"] == "CSRF_INVALID"
+        assert client.post(path, headers=headers_for(client), json=body).status_code == 204
 
 
 def test_validation_and_blind_credentials(auth_environment):

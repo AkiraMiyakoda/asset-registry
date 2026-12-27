@@ -46,13 +46,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function submitLogin() {
+async function submitLogin(value = password) {
   await screen.findByRole('heading', { name: 'ログイン' });
   fireEvent.change(screen.getByLabelText('メールアドレス'), {
     target: { value: 'test@example.com' },
   });
   fireEvent.change(screen.getByLabelText('パスワード', { exact: true }), {
-    target: { value: password },
+    target: { value },
   });
   fireEvent.click(screen.getByRole('button', { name: /^ログイン$/ }));
 }
@@ -88,6 +88,24 @@ it.each([401, 403, 422, 429])(
     expect((await screen.findByRole('alert')).textContent).toBe(
       'ログインできませんでした。入力を確認してください。',
     );
+  },
+);
+
+it.each([11, 12, 128, 129])(
+  'counts Unicode code points for a login of length %i',
+  async (length) => {
+    const login = vi.fn(() => error(401));
+    prepare({ me: () => error(401), login });
+    render(<AuthPanel />);
+    await submitLogin('🔑'.repeat(length));
+    const alert = await screen.findByRole('alert');
+    if (length === 12 || length === 128) {
+      expect(login).toHaveBeenCalledOnce();
+      expect(alert.textContent).toContain('ログインできませんでした');
+    } else {
+      expect(login).not.toHaveBeenCalled();
+      expect(alert.textContent).toContain('12〜128文字');
+    }
   },
 );
 
