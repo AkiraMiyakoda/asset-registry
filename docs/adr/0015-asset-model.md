@@ -1,6 +1,6 @@
 # ADR-0015 資産の識別・保存・編集競合
 
-- 状態　提案中（設計方針は承認済み、補足設計を含む文書は独立レビュー待ち）
+- 状態　提案中（設計方針は承認済み、補足設計を含む文書は第2回独立設計レビュー待ち）
 - 根拠　[仕様 v0.1.0](../specification.md) 第3・5・8節、D-05、FR-004〜006、NFR-004、AC-03
 - 関連　[Issue #15](https://github.com/AkiraMiyakoda/asset-registry/issues/15)、[ADR-0004](0004-database-persistence.md)、[ADR-0012](0012-internal-uuid.md)、[ADR-0016](0016-asset-api-audit.md)
 
@@ -23,7 +23,7 @@ M2-02 で `0002_auth` に続く `0003_assets` を追加する。SQLAlchemy Core 
 | version | bigint | 不可 | 既定1。下記の範囲を CHECK |
 | created_at / updated_at | 各 timestamptz | 不可 | 作成時は同じ文の `statement_timestamp()`、変更時は updated_at のみ DB 時刻で更新 |
 
-アプリは [入力規則](../m2-01-design.md#入力規則)を保存前に適用する。DB は正規形の管理番号、型・長さ・必須・状態・版の範囲を保護する。通常の btrim は半角空白を対象とし、Unicode 空白の判定・任意欄の NULL 化・版の増分・監査との対応はアプリの責務。DB の uuid 型だけでは発行方式を保証しない。
+アプリは [入力規則](../m2-01-design.md#入力規則)を保存前に適用する。DB は正規形の管理番号、型・長さ・必須・状態・版の範囲を保護する。[空白境界の共通例](../m2-01-design.md#入力規則)に従い、Web の trim() を正本にしない。通常の btrim は半角空白を対象とし、Unicode 空白の判定・任意欄の NULL 化・版の増分・監査との対応はアプリの責務。DB の uuid 型だけでは発行方式を保証しない。
 
 `asset_migrator` が移行を行い、`asset_app` には SELECT、INSERT（id、asset_code、編集可能な6列）、UPDATE（編集可能な6列、version、updated_at）のみを付与する。広い表単位の書き込み権限を併用しない。新規状態は DB 既定値。管理番号の更新、状態の直接指定・変更、DELETE、TRUNCATE は許可しない。除籍済みも行を保持して再利用を防ぐ。管理ロールでの物理削除は運用対象外。
 
@@ -33,7 +33,8 @@ M2-02 で `0002_auth` に続く `0003_assets` を追加する。SQLAlchemy Core 
 
 JSON 整数を採用する。PostgreSQL bigint の正側上限は 2^63−1、Python int は任意精度だが、TypeScript の number と往復できる安全整数に合わせ、**1〜9,007,199,254,740,991（2^53−1）** を共通範囲とする。文字列化はより大きな値に対応できるが、既存の正整数要件と生成型の一貫性を優先する。
 
-- DB CHECK、OpenAPI integer の minimum・maximum、API の厳格な整数検証、Web の Number.isSafeInteger と正数確認を併用。真偽値、文字列、小数、範囲外は422。Web は応答の不正な版を丸めて再送しない。
+- DB CHECK、OpenAPI integer の minimum・maximum、API の厳格な整数検証を併用。Python で JSON の整数トークンだけを受け入れ、真偽値、文字列、小数・指数表記（1.0、1e0 を含む）、範囲外は422。API が応答も範囲内の整数で生成する。
+- M201-04 — Web は JSON デコード後の number に `Number.isSafeInteger(version) && version > 0` を課す。不適合なら編集・再送を止め、再取得を案内する。デコード時に 1.0 や 1.0000000000000001 が 1 になる場合、元の表現や丸めを判別できない。元の数値字句の完全な検査は保証しない。文字列化や追加パーサーは採用しない。
 - ADMIN は全4状態で基本情報を訂正できる。資産行を保護し、現行版との不一致は変更内容によらず409。版一致かつ正規化後に差がなければ上限でも200、書き込み・監査なし。
 - 実変更は `WHERE id = :id AND version = :expected` で更新し、版を1増やす。上限到達済みなら加算前に409 `ASSET_VERSION_LIMIT`。巻き戻し・循環・自動再試行をせず、以後の更新には別途契約・移行判断が必要。M3 の状態変更でも同じ版を進める。
 
