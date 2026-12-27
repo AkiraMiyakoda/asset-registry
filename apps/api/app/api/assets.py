@@ -205,6 +205,9 @@ def update_asset(request: Request, id: UUID, body: AssetPatch) -> AssetResponse:
             .values(**changes, version=c.version + 1, updated_at=func.clock_timestamp())
             .returning(assets)
         )
-        asset = AssetResponse.model_validate(conn.execute(stmt).mappings().one())
+        updated = conn.execute(stmt).mappings().one_or_none()
+        if updated is None:
+            raise Denied(409, "ASSET_VERSION_CONFLICT")
+        asset = AssetResponse.model_validate(updated)
         audit_asset(conn, request, actor.user_id, asset, list(changes))
         return asset

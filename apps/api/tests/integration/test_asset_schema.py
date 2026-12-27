@@ -153,3 +153,105 @@ def test_audit_matrix_and_migration(schema):
             record("auth.logout", "user", asset, user)
         with pytest.raises(DBAPIError, match="Asset data exists"), schema.begin_nested():
             migration.downgrade()
+
+
+@pytest.mark.parametrize(
+    "phase", ["normal", "marker", "third", "audit", "second", "global", "late"]
+)
+def test_joint_cleanup(schema, phase):
+    from contextlib import contextmanager
+    from unittest.mock import MagicMock
+
+    from sqlalchemy import event
+
+    from tests.integration.test_auth import AssetFixture, owned_auth_data
+
+    @contextmanager
+    def transaction():
+        with schema.begin_nested():
+            yield schema
+
+    def snapshot():
+        return [
+            schema.execute(text("SELECT * FROM asset_registry." + table + " ORDER BY 1,2")).all()
+            for table in ("assets", "audit_logs", "users", "sessions", "login_limits")
+        ]
+
+    db = MagicMock()
+    db.begin.side_effect = transaction
+    assets = AssetFixture("second@example.com")
+    initial = snapshot()
+    deletes = []
+
+    def guard(conn, cursor, statement, *args):
+        if statement.startswith("DELETE FROM"):
+            deletes.append(statement)
+        if phase == "late" and statement.startswith(
+            "UPDATE asset_registry.login_limits SET attempts="
+        ):
+            raise RuntimeError("late cleanup failure")
+
+    try:
+        with owned_auth_data(db, "fixture", assets) as owner:
+            key = assets.issue()
+            schema.execute(
+                text("""INSERT INTO asset_registry.assets(id,asset_code,name,category)
+                VALUES(:key,'TEST','fixture','fixture')"""),
+                {"key": key},
+            )
+            schema.execute(
+                text("""INSERT INTO asset_registry.audit_logs
+                (id,actor_id,action,target_type,target_id,request_id,occurred_at)
+                VALUES(:id,:actor,'asset.created','asset',:target,gen_random_uuid(),now())"""),
+                {
+                    "id": assets.issue(),
+                    "actor": owner,
+                    "target": uuid4() if phase == "audit" else key,
+                },
+            )
+            schema.execute(
+                text("""INSERT INTO asset_registry.sessions
+                SELECT gen_random_uuid(),id,uuid_send(id)||uuid_send(id),1,now(),
+                now()+interval '1 hour',NULL FROM asset_registry.users""")
+            )
+            schema.execute(
+                text("""INSERT INTO asset_registry.login_limits VALUES
+                ('login_account',decode(repeat('01',32),'hex'),now(),1,now()+interval '1 hour')""")
+            )
+            schema.execute(text("UPDATE asset_registry.login_limits SET attempts=1"))
+            if phase == "marker":
+                schema.execute(
+                    text(
+                        "DELETE FROM asset_registry.audit_logs WHERE action='auth.bootstrap_admin'"
+                    )
+                )
+            elif phase == "third":
+                schema.execute(
+                    text("""INSERT INTO asset_registry.users
+                SELECT gen_random_uuid(),'third@example.com','third','MEMBER','fixture',true,1,now(),now()""")
+                )
+            elif phase == "second":
+                schema.execute(
+                    text("UPDATE asset_registry.users SET email='other@example.com' WHERE id=:id"),
+                    {"id": assets.second},
+                )
+            elif phase == "global":
+                schema.execute(text("DELETE FROM asset_registry.login_limits WHERE scope='global'"))
+            prepared = snapshot()
+            event.listen(schema, "before_cursor_execute", guard)
+    except RuntimeError as error:
+        expected = {"late": "late cleanup failure", "audit": "Asset fixture ownership lost"}.get(
+            phase, "Authentication fixture ownership lost"
+        )
+        if phase == "normal" or str(error) != expected:
+            raise
+    else:
+        if phase != "normal":
+            pytest.fail("cleanup should have failed")
+    finally:
+        if event.contains(schema, "before_cursor_execute", guard):
+            event.remove(schema, "before_cursor_execute", guard)
+    if len(deletes) != (5 if phase in ("normal", "late") else 0):
+        pytest.fail("unexpected cleanup attempts")
+    if snapshot() != (initial if phase == "normal" else prepared):
+        pytest.fail("partial cleanup or unexpected data loss")
