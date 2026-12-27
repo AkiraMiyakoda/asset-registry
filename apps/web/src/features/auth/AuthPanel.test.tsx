@@ -25,6 +25,7 @@ const error = (status: number) =>
   Response.json({ message: '再試行してください。' }, { status });
 
 function prepare(handlers: Record<string, () => Response | Promise<Response>>) {
+  history.replaceState(null, '', '#/account');
   vi.stubGlobal('navigator', {
     ...navigator,
     locks: {
@@ -306,4 +307,18 @@ it('explains Web Locks availability without sending an authentication request', 
   render(<AuthPanel />);
   expect((await screen.findByRole('alert')).textContent).toContain('Web Locks');
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it('offers session recovery on a logout service failure', async () => {
+  const logout = vi.fn(() => error(503));
+  prepare({
+    me: () => Response.json(identity),
+    csrf: () => Response.json({ csrf_token: 'test' }),
+    logout,
+  });
+  render(<AuthPanel />);
+  fireEvent.click(await screen.findByText('ログアウト'));
+  fireEvent.click(await screen.findByText('再試行'));
+  await screen.findByText('テスト (ADMIN)');
+  expect(logout).toHaveBeenCalledTimes(1);
 });

@@ -8,7 +8,7 @@ A human maintainer approves the requirements and design, decides which risks to 
 
 ## Progress and quality metrics
 
-**M2-02 completed on December 28, 2026.** The authentication UI and asset management API are available. The asset management UI and dashboard are still planned.
+**M2-02 completed on December 28, 2026.** The [M2-03 asset UI](docs/m2-03-verification.md) has been implemented and tested by the developer and awaits independent review. The figures below reflect M2-02 approval.
 
 | Metric at [approval](docs/m2-02-verification.md#人間による最終承認) | Result |
 | --- | ---: |
@@ -81,7 +81,8 @@ The [development plan](docs/development-plan.md) records completion of [M1](docs
 
 - **Authentication UI and API** — The Japanese UI shows API connectivity and lets users sign in, check their email address and session expiry, change their password and sign out. An interactive CLI creates the initial administrator. The API audits authentication events.
 - **Asset management API** — Authenticated ADMIN and MEMBER users can [list, search and view assets](docs/openapi.json). Only ADMIN users can register assets and correct basic information. Writes require a same-origin request and a CSRF token. Send the retrieved `version` when editing and fetch the asset again on conflict.
-- **Planned work** — The asset UI follows in M2-03, the dashboard in M2-04, loans, returns and user management in M3, audit browsing and CSV in M4, and performance and backup restoration tests in M5. A public demo is also planned.
+- **Asset UI** — The [asset list](docs/images/m2-03-assets.png) opens after sign-in. Select a code or name to see [details](docs/images/m2-03-detail.png). ADMIN users can register and edit assets. On conflict, retrieve and compare the latest values before editing again. Account details and password changes are under アカウント (Account).
+- **Planned work** — The dashboard follows in M2-04, loans, returns and user management in M3, audit browsing and CSV in M4, and performance and backup restoration tests in M5. A public demo is also planned.
 
 ## Testing strategy and quality gates
 
@@ -100,7 +101,7 @@ The maintainer kept the quality gates in place and weighed the benefit of more t
 
 ## Setup and development
 
-The default Compose stack lets you check API connectivity. Continue through “Try authentication” to use the asset API.
+The default Compose stack lets you check API connectivity. Continue through “Try authentication” to use the asset UI and API.
 
 ### Run with Docker Compose
 

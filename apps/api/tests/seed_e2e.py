@@ -6,7 +6,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from sqlalchemy import text
+from sqlalchemy import Engine, text
 
 from app.auth.security import HASH
 from app.cli.bootstrap_admin import create_admin
@@ -64,6 +64,57 @@ def isolated_port() -> int:
     return int(port_text)
 
 
+def ownership(conn):
+    users = conn.execute(
+        text("SELECT id::text,email FROM asset_registry.users ORDER BY email")
+    ).all()
+    markers = conn.execute(
+        text(
+            "SELECT id::text,target_id::text FROM asset_registry.audit_logs WHERE action='auth.bootstrap_admin' AND target_type='user'"
+        )
+    ).all()
+    if (
+        [row.email for row in users] != ["browser@example.com", "other@example.com"]
+        or len(markers) != 1
+        or markers[0].target_id != users[0].id
+    ):
+        raise RuntimeError("Missing E2E owner")
+    return [users[0].id, users[1].id, markers[0].id]
+
+
+def cleanup(conn, owner, expected):
+    if ownership(conn) != owner:
+        raise RuntimeError("E2E owner changed")
+    actual = dict(
+        conn.execute(text("SELECT id::text,asset_code FROM asset_registry.assets")).tuples().all()
+    )
+    logs = conn.execute(
+        text(
+            "SELECT action,target_id::text,actor_id::text FROM asset_registry.audit_logs WHERE target_type='asset'"
+        )
+    ).all()
+    created = [target for action, target, _ in logs if action == "asset.created"]
+    if (
+        expected != actual
+        or len(created) != len(actual)
+        or set(created) != set(actual)
+        or any(actor != owner[0] or target not in actual for _, target, actor in logs)
+    ):
+        raise RuntimeError("Unexpected business data")
+    conn.execute(text("DELETE FROM asset_registry.assets"))
+    conn.execute(text("DELETE FROM asset_registry.audit_logs"))
+    conn.execute(text("DELETE FROM asset_registry.sessions"))
+    conn.execute(text("DELETE FROM asset_registry.users"))
+    conn.execute(text("DELETE FROM asset_registry.login_limits WHERE scope <> 'global'"))
+    if (
+        conn.execute(
+            text("UPDATE asset_registry.login_limits SET attempts=0 WHERE scope='global'")
+        ).rowcount
+        != 1
+    ):
+        raise RuntimeError("Missing global limit")
+
+
 def main():
     port = isolated_port()
     engine = create_database_engine(
@@ -78,37 +129,41 @@ def main():
     try:
         with engine.begin() as conn:
             conn.execute(
-                text(
-                    "LOCK TABLE asset_registry.assets, asset_registry.audit_logs IN ACCESS EXCLUSIVE MODE"
-                )
+                text("""LOCK TABLE asset_registry.assets,asset_registry.audit_logs,
+              asset_registry.users,asset_registry.sessions,asset_registry.login_limits IN ACCESS EXCLUSIVE MODE""")
             )
-            if conn.scalar(
-                text(
-                    "SELECT EXISTS(SELECT FROM asset_registry.assets) OR EXISTS(SELECT FROM asset_registry.audit_logs WHERE target_type='asset')"
+            secret = os.environ.get("TEST_AUTH_PASSWORD")
+            if not secret:
+                cleanup(
+                    conn,
+                    json.loads(os.environ["TEST_E2E_OWNER"]),
+                    json.loads(os.environ["TEST_E2E_ASSETS"]),
                 )
+                return
+            if conn.scalar(
+                text("""SELECT EXISTS(SELECT FROM asset_registry.assets)
+               OR EXISTS(SELECT FROM asset_registry.audit_logs) OR EXISTS(SELECT FROM asset_registry.users)
+               OR EXISTS(SELECT FROM asset_registry.sessions)
+               OR EXISTS(SELECT FROM asset_registry.login_limits WHERE scope<>'global' OR attempts<>0)""")
             ):
                 raise RuntimeError("Unexpected business data")
-            conn.execute(
-                text(
-                    "TRUNCATE asset_registry.audit_logs, asset_registry.sessions, asset_registry.users"
-                )
-            )
-            conn.execute(text("DELETE FROM asset_registry.login_limits WHERE scope <> 'global'"))
-            conn.execute(
-                text("UPDATE asset_registry.login_limits SET attempts=0 WHERE scope='global'")
-            )
-        if secret := os.environ.get("TEST_AUTH_PASSWORD"):
-            created = create_admin(engine, "browser@example.com", "検証管理者", HASH.hash(secret))
-            if not created:
+            from contextlib import nullcontext
+            from unittest.mock import MagicMock
+
+            # Reuse the CLI on the already locked connection, without a second commit.
+            bootstrap = MagicMock(spec=Engine)
+            bootstrap.begin.return_value = nullcontext(conn)
+            if not create_admin(bootstrap, "browser@example.com", "検証管理者", HASH.hash(secret)):
                 raise RuntimeError("Could not create the isolated E2E administrator")
-            with engine.begin() as conn:
-                conn.execute(
-                    text("""
-                    INSERT INTO asset_registry.users (id,email,display_name,role,password_hash,is_active,created_at,updated_at)
-                    VALUES (gen_random_uuid(),'other@example.com','別の検証利用者','MEMBER',:hash,true,now(),now())
-                """),
-                    {"hash": HASH.hash(os.environ["TEST_AUTH_OTHER_PASSWORD"])},
-                )
+            conn.execute(
+                text("""
+                INSERT INTO asset_registry.users (id,email,display_name,role,password_hash,is_active,created_at,updated_at)
+                VALUES (gen_random_uuid(),'other@example.com','別の検証利用者','MEMBER',:hash,true,now(),now())
+            """),
+                {"hash": HASH.hash(os.environ["TEST_AUTH_OTHER_PASSWORD"])},
+            )
+            marker = ownership(conn)
+        print(json.dumps(marker))
     finally:
         engine.dispose()
 

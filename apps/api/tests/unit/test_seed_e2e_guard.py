@@ -24,6 +24,7 @@ container = {
                'Env': ['POSTGRES_DB=asset_registry_test']},
     'NetworkSettings': {'Ports': {'5432/tcp': [{'HostIp': '127.0.0.1', 'HostPort': '59999' if case == 'port' else port}]}},
 }
+seed_e2e.ownership=lambda conn: ['admin','member','marker']
 engine = MagicMock()
 connection=engine.begin.return_value.__enter__.return_value
 connection.scalar.return_value=case=='assets'
@@ -48,3 +49,26 @@ def test_seed_guard_before_database_changes(optimized, case):
     args = [sys.executable] + (["-O"] if optimized else []) + ["-c", PROGRAM, case]
     result = subprocess.run(args, capture_output=True, timeout=15)
     assert result.returncode == 0, result.stderr.decode()
+
+
+@pytest.mark.parametrize("case", ["owner", "code", "actor", "missing", "extra"])
+def test_cleanup_verifies_all_business_rows_before_deletion(monkeypatch, case):
+    from unittest.mock import MagicMock
+
+    from tests import seed_e2e
+
+    conn = MagicMock()
+    owner = ["admin", "member", "marker"]
+    monkeypatch.setattr(seed_e2e, "ownership", lambda _: owner)
+    rows, audits = MagicMock(), MagicMock()
+    rows.tuples.return_value.all.return_value = [("id", "EQ-001")]
+    logs = [("asset.created", "id", "member" if case == "actor" else "admin")]
+    if case == "extra":
+        logs.append(("asset.updated", "unknown", "admin"))
+    audits.all.return_value = [] if case == "missing" else logs
+    conn.execute.side_effect = [rows, audits]
+    with pytest.raises(RuntimeError, match="E2E owner changed|Unexpected business data"):
+        seed_e2e.cleanup(
+            conn, [] if case == "owner" else owner, {"id": "EQ-002" if case == "code" else "EQ-001"}
+        )
+    assert all(str(call.args[0]).startswith("SELECT") for call in conn.execute.call_args_list)
