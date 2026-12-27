@@ -2,7 +2,7 @@
 
 [Issue #15](https://github.com/AkiraMiyakoda/asset-registry/issues/15) ｜ [仕様 v0.1.0](specification.md) ｜ [開発計画](development-plan.md) ｜ [検証計画](test-strategy.md#m2-資産管理の検証計画)
 
-基準は M1 完了時の `83d0287a2d4173f9fea2c2cef83c1cbea978d9b1`。2026-12-28 に管理者が D-M2-01〜12 と全状態での基本情報訂正、業務監査、書き込み再確認の方針を承認した。以下は将来の実装設計。[第1回指摘への対応](m2-01-review-01-response.md)と第2回独立設計レビューを経て、[M2-01 は完了承認済み](#人間による最終承認)。[現行 OpenAPI](openapi.json) は認証・ヘルスチェックのみ。
+基準は M1 完了時の `83d0287a2d4173f9fea2c2cef83c1cbea978d9b1`。2026-12-28 に管理者が D-M2-01〜12 と全状態での基本情報訂正、業務監査、書き込み再確認の方針を承認した。以下は将来の実装設計。[第1回指摘への対応](m2-01-review-01-response.md)と第2回独立設計レビューを経て、[M2-01 は完了承認済み](#人間による最終承認)。設計承認時の契約は認証・ヘルスチェックのみ。[現行 OpenAPI](openapi.json) と [M2-02 の実装・検証](m2-02-verification.md) は別途参照。
 
 ## 要求と判断の対応
 

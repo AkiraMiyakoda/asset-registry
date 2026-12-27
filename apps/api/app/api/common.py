@@ -10,7 +10,7 @@ from fastapi import Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pwdlib.exceptions import UnknownHashError
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Connection
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -35,9 +35,13 @@ class ErrorBody(BaseModel):
     code: str
     message: str
     request_id: UUID
+    field_errors: dict[str, list[str]] = Field(default_factory=dict)
 
 
 MESSAGES = {
+    "ASSET_CODE_EXISTS": "この管理番号は登録済みです。",
+    "ASSET_VERSION_LIMIT": "更新可能な版の上限に達しました。",
+    "ASSET_VERSION_CONFLICT": "変更されています。再取得してください。",
     "FORBIDDEN": "この操作を実行する権限がありません。",
     "NOT_FOUND": "対象が見つかりません。",
     "CONFLICT": "現在の状態では操作できません。",
@@ -57,14 +61,17 @@ MESSAGES = {
 }
 
 
-def error_response(request, error: Denied):
+def error_response(request, error: Denied, fields=None):
     headers = {"Cache-Control": "no-store", "X-Request-ID": str(request.state.request_id)}
     if error.retry is not None:
         headers["Retry-After"] = str(error.retry)
     return JSONResponse(
         ErrorBody(
-            code=error.code, message=MESSAGES[error.code], request_id=request.state.request_id
-        ).model_dump(mode="json"),
+            code=error.code,
+            message=MESSAGES[error.code],
+            request_id=request.state.request_id,
+            field_errors=fields or {},
+        ).model_dump(mode="json", exclude_defaults=True),
         status_code=error.status,
         headers=headers,
     )
@@ -116,7 +123,7 @@ def log_request(request: Request, response: Response, started: float) -> None:
 
 
 class LimitJsonBody:
-    def __init__(self, app, *, business_limit: int = 8192):
+    def __init__(self, app, *, business_limit: int = 65536):
         self.business_limit = business_limit
         self.app = app
 
@@ -178,7 +185,33 @@ async def validation_error(request: Request, error: Exception):
     from fastapi.exception_handlers import request_validation_exception_handler
 
     if request.url.path.startswith(API_PREFIX):
-        return error_response(request, Denied(422, "VALIDATION_ERROR"))
+        fields = {}
+        if request.url.path.startswith("/api/v1/assets") and isinstance(
+            error, RequestValidationError
+        ):
+            for item in error.errors():
+                loc = item["loc"]
+                if len(loc) == 2 and loc[1] in {
+                    "asset_code",
+                    "name",
+                    "category",
+                    "manufacturer",
+                    "model",
+                    "serial_number",
+                    "notes",
+                    "version",
+                    "page",
+                    "page_size",
+                    "status",
+                    "q",
+                    "id",
+                }:
+                    fields[loc[1]] = [
+                        "入力が必要です。"
+                        if item["type"] == "missing"
+                        else "入力内容を確認してください。"
+                    ]
+        return error_response(request, Denied(422, "VALIDATION_ERROR"), fields)
     assert isinstance(error, RequestValidationError)
     return await request_validation_exception_handler(request, error)
 

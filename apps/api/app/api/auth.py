@@ -1,4 +1,5 @@
 from datetime import datetime
+from hashlib import sha256
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -56,6 +57,7 @@ class User(BaseModel):
 class Identity(BaseModel):
     user: User
     expires_at: datetime
+    session_epoch: str = Field(pattern="^[0-9a-f]{64}$", json_schema_extra={"readOnly": True})
 
 
 class Csrf(BaseModel):
@@ -70,7 +72,8 @@ def source(request: Request) -> bytes:
 
 
 def public_identity(row, expires) -> Identity:
-    return Identity(user=User.model_validate(dict(row)), expires_at=expires)
+    epoch = sha256(b"asset-registry/session-epoch/v1\x00" + row["session_id"].bytes).hexdigest()
+    return Identity(user=User.model_validate(dict(row)), expires_at=expires, session_epoch=epoch)
 
 
 def cookie(response: Response, service: AuthService, secret: str = ""):

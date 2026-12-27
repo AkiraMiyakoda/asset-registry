@@ -108,11 +108,15 @@ audit_logs = Table(
     Column("request_id", Uuid, nullable=False),
     timestamp("occurred_at"),
     CheckConstraint(
-        "action IN ('auth.login_succeeded','auth.login_failed','auth.login_limited',"
-        "'auth.logout','auth.password_changed','auth.password_change_failed','auth.bootstrap_admin')",
-        name="audit_logs_action_allowed",
+        """(action IN ('auth.login_succeeded','auth.logout','auth.password_changed','auth.password_change_failed')
+      AND target_type='user' AND actor_id IS NOT NULL AND target_id IS NOT NULL AND actor_id=target_id)
+    OR (action='auth.bootstrap_admin' AND target_type='user' AND actor_id IS NULL AND target_id IS NOT NULL)
+    OR (action IN ('auth.login_failed','auth.login_limited') AND target_type='unknown'
+      AND actor_id IS NULL AND target_id IS NULL)
+    OR (action IN ('asset.created','asset.updated') AND target_type='asset'
+      AND actor_id IS NOT NULL AND target_id IS NOT NULL)""",
+        name="audit_logs_operation",
     ),
-    CheckConstraint("target_type IN ('user','unknown')", name="audit_logs_target_allowed"),
     CheckConstraint("jsonb_typeof(details) = 'object'", name="audit_logs_details_object"),
     schema=SCHEMA,
 )

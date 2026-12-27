@@ -8,7 +8,11 @@ Asset Registry は、架空の小規模企業で備品の管理と貸出・返�
 
 日本語の Web 画面で API の接続状態を確認できます。認証を有効にすると、ログイン、本人のメールアドレスとセッション有効期限の確認、本人によるパスワード変更、ログアウトができます。API はログイン中の本人情報を返し、認証イベントを監査ログに記録します。初期管理者は対話式 CLI で作成します。
 
-[M1-06 の共通認可基盤](docs/m1-06-verification.md#人間による最終承認)はロール・本人性・対象リソースに基づいて操作を判定します。M1-07 では実 PostgreSQL で認証・認可を検証し、Chromium で ADMIN と MEMBER のログイン、本人パスワード変更、再認証を確認しました。資産・貸出管理と公開デモは後続の予定です。本番相当の HTTPS 終端や Safari・iOS 実機での動作は未検証です。
+[M1-06 の共通認可基盤](docs/m1-06-verification.md#人間による最終承認)はロール・本人性・対象リソースに基づいて操作を判定します。M1-07 では実 PostgreSQL で認証・認可を検証し、Chromium で ADMIN と MEMBER のログイン、本人パスワード変更、再認証を確認しました。貸出管理と公開デモは後続の予定です。本番相当の HTTPS 終端や Safari・iOS 実機での動作は未検証です。
+
+[M2-02](docs/m2-02-verification.md#人間による最終承認) で資産管理 API を実装しました。資産管理画面とダッシュボードは未実装です。
+
+認証を有効にすると、[資産 API](docs/openapi.json) で ADMIN と MEMBER が一覧・検索・詳細を利用できます。登録と基本情報の訂正は ADMIN 専用です。変更には同一オリジンと CSRF トークンが必要です。編集時は取得した version を指定し、競合時は再取得してください。検索語をアクセスログに残さないため、ホスト起動でも `--no-access-log` を維持してください。
 
 Web は TypeScript・React・Vite、API は Python・FastAPI を使用します。採択済みの設計では、データベースに PostgreSQL、開発環境全体の構成に Docker Compose を使用します。
 
@@ -32,7 +36,7 @@ Web は既定でループバックの 5173 ポートに公開します。ポー�
 
 既定の Compose 構成では DB 移行を実行しますが、認証は無効です。API への接続に成功すると、認証欄に認証を利用できない旨が表示されます。
 
-[認証を有効にする手順](docs/database-development.md#認証を有効にする)に沿って、3種類の鍵と Web の許可オリジンを設定し、`compose.auth.yaml` を追加して起動します。DB 移行 `0002_auth` の適用を確認し、CLI で初期管理者を作成してください。Web Locks 対応ブラウザで、HTTPS または `http://127.0.0.1:5173` などの安全とみなされるループバックアドレスを使います。
+[認証を有効にする手順](docs/database-development.md#認証を有効にする)に沿って、3種類の鍵と Web の許可オリジンを設定し、`compose.auth.yaml` を追加して起動します。DB 移行 `0003_assets` の適用を確認し、CLI で初期管理者を作成してください。Web Locks 対応ブラウザで、HTTPS または `http://127.0.0.1:5173` などの安全とみなされるループバックアドレスを使います。
 
 ## コンテナを使わないローカル開発
 
@@ -77,7 +81,7 @@ npm --prefix apps/web ci
 リポジトリのルートから、API と Web の開発サーバーを別々の端末で起動します。
 
 ```sh
-(cd apps/api && uv run --locked uvicorn app.main:app --host 127.0.0.1 --port 8000)
+(cd apps/api && uv run --locked uvicorn app.main:app --no-access-log --host 127.0.0.1 --port 8000)
 ```
 
 ```sh

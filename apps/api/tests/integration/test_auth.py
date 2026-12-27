@@ -3,6 +3,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
+from dataclasses import dataclass
+from dataclasses import field as data_field
 from datetime import datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
@@ -33,23 +35,79 @@ NEW = "integration-only replacement"
 
 def lock_stores(conn):
     conn.execute(
-        text("""LOCK TABLE asset_registry.users, asset_registry.sessions,
+        text("""LOCK TABLE asset_registry.assets, asset_registry.users, asset_registry.sessions,
         asset_registry.audit_logs, asset_registry.login_limits IN ACCESS EXCLUSIVE MODE""")
     )
     return conn.execute(
-        text("""SELECT 'asset_registry.users'::regclass::oid,
+        text("""SELECT 'asset_registry.assets'::regclass::oid,'asset_registry.users'::regclass::oid,
         'asset_registry.sessions'::regclass::oid, 'asset_registry.audit_logs'::regclass::oid,
         'asset_registry.login_limits'::regclass::oid""")
     ).one()
 
 
+def bootstrap_marker(conn, marker):
+    return conn.execute(
+        text("SELECT target_id,action,target_type FROM asset_registry.audit_logs WHERE id=:marker"),
+        {"marker": marker},
+    ).one_or_none()
+
+
+@dataclass
+class AssetFixture:
+    email: str
+    second: UUID = data_field(default_factory=uuid4)
+    generated: set[UUID] = data_field(default_factory=set)
+
+    def issue(self) -> UUID:
+        key = uuid4()
+        self.generated.add(key)
+        return key
+
+
+def verify_stores(conn, owner, marker, baseline, assets: AssetFixture | None):
+    users = {owner: EMAIL}
+    generated = set() if assets is None else assets.generated
+    if assets is not None:
+        users[assets.second] = assets.email
+    actual = dict(conn.execute(text("SELECT id,email FROM asset_registry.users")).tuples().all())
+    global_keys = conn.scalars(
+        text("SELECT subject_key FROM asset_registry.login_limits WHERE scope='global'")
+    ).all()
+    # Sessions reference the verified users. Anonymous events and non-global
+    # limits belong to this run only under the exclusive empty-DB precondition.
+    if (
+        actual != users
+        or global_keys != [baseline["subject_key"]]
+        or bootstrap_marker(conn, marker) != (owner, "auth.bootstrap_admin", "user")
+        or conn.scalar(
+            text(
+                "SELECT EXISTS(SELECT FROM asset_registry.audit_logs WHERE action='auth.bootstrap_admin' AND id<>:marker)"
+            ),
+            {"marker": marker},
+        )
+    ):
+        raise RuntimeError("Authentication fixture ownership lost")
+    ids = set(conn.scalars(text("SELECT id FROM asset_registry.assets")))
+    logs = conn.execute(
+        text("SELECT id,target_id,action FROM asset_registry.audit_logs WHERE target_type='asset'")
+    ).all()
+    created = [target for _, target, action in logs if action == "asset.created"]
+    if (
+        not ids <= generated
+        or len(created) != len(ids)
+        or set(created) != ids
+        or any(key not in generated or key in ids or target not in ids for key, target, _ in logs)
+    ):
+        raise RuntimeError("Asset fixture ownership lost")
+
+
 @contextmanager
-def owned_auth_data(migrator, password_hash):
+def owned_auth_data(migrator, password_hash, assets: AssetFixture | None = None):
     # One disposable Compose run owns the initially empty stores exclusively.
     with migrator.begin() as conn:
         stores = lock_stores(conn)
         if conn.scalar(
-            text("""SELECT EXISTS(SELECT FROM asset_registry.users)
+            text("""SELECT EXISTS(SELECT FROM asset_registry.assets) OR EXISTS(SELECT FROM asset_registry.users)
             OR EXISTS(SELECT FROM asset_registry.sessions)
             OR EXISTS(SELECT FROM asset_registry.audit_logs)
             OR EXISTS(SELECT FROM asset_registry.login_limits WHERE scope <> 'global' OR attempts<>0)
@@ -74,29 +132,31 @@ def owned_auth_data(migrator, password_hash):
                 AND action='auth.bootstrap_admin' AND target_type='user'"""),
             {"id": owner},
         ).scalar_one()
+        if assets is not None:
+            conn.execute(
+                text("""INSERT INTO asset_registry.users
+                (id,email,display_name,role,password_hash,is_active,created_at,updated_at)
+                VALUES(:id,:email,'二人目','ADMIN',:password,true,now(),now())"""),
+                {"id": assets.second, "email": assets.email, "password": password_hash},
+            )
     # Only a committed initialization reaches this cleanup scope.
     try:
         yield owner
     finally:
         with migrator.begin() as conn:
-            if (
-                lock_stores(conn) != stores
-                or conn.scalars(text("SELECT id FROM asset_registry.users")).all() != [owner]
-                or not conn.scalar(
-                    text(
-                        """SELECT EXISTS(SELECT FROM asset_registry.audit_logs
-                        WHERE id=:marker AND target_id=:owner
-                        AND action='auth.bootstrap_admin' AND target_type='user')"""
-                    ),
-                    {"marker": marker, "owner": owner},
-                )
-            ):
+            if lock_stores(conn) != stores:
                 raise RuntimeError("Authentication fixture ownership lost")
+            verify_stores(conn, owner, marker, baseline, assets)
+            conn.execute(text("DELETE FROM asset_registry.assets"))
             conn.execute(text("DELETE FROM asset_registry.audit_logs"))
+            user_ids = [owner] if assets is None else [owner, assets.second]
             conn.execute(
-                text("DELETE FROM asset_registry.sessions WHERE user_id=:id"), {"id": owner}
+                text("DELETE FROM asset_registry.sessions WHERE user_id=ANY(:ids)"),
+                {"ids": user_ids},
             )
-            conn.execute(text("DELETE FROM asset_registry.users WHERE id=:id"), {"id": owner})
+            conn.execute(
+                text("DELETE FROM asset_registry.users WHERE id=ANY(:ids)"), {"ids": user_ids}
+            )
             conn.execute(text("DELETE FROM asset_registry.login_limits WHERE scope <> 'global'"))
             restored = conn.execute(
                 text("""UPDATE asset_registry.login_limits SET attempts=:attempts,
@@ -110,6 +170,12 @@ def owned_auth_data(migrator, password_hash):
 
 @pytest.fixture
 def auth_environment(compose, monkeypatch, tmp_path):
+    with isolated_environment(monkeypatch, tmp_path) as environment:
+        yield environment
+
+
+@contextmanager
+def isolated_environment(monkeypatch, tmp_path, assets: AssetFixture | None = None):
     for key, val in {
         "AUTH_MODE": "local",
         "AUTH_ORIGIN": ORIGIN,
@@ -137,7 +203,7 @@ def auth_environment(compose, monkeypatch, tmp_path):
         )
     )
     try:
-        with owned_auth_data(migrator, HASH.hash(OLD)):
+        with owned_auth_data(migrator, HASH.hash(OLD), assets):
             yield app_engine, migrator
     finally:
         app_engine.dispose()
@@ -162,7 +228,9 @@ def test_two_sessions_change_password_and_logout(auth_environment):
         assert first_login.status_code == 200
         assert first_login.json()["user"]["role"] == "ADMIN"
         assert "HttpOnly" in first_login.headers["set-cookie"]
-        assert login(second).status_code == 200
+        second_login = login(second)
+        assert second_login.status_code == 200
+        assert first_login.json()["session_epoch"] != second_login.json()["session_epoch"]
         assert login(first).status_code == 409
         first_csrf = first.get("/api/v1/auth/csrf").json()["csrf_token"]
         second_csrf = second.get("/api/v1/auth/csrf").json()["csrf_token"]
@@ -1464,7 +1532,26 @@ def test_owned_lifecycle(compose, phase, monkeypatch):
                         if mutation is None:
                             conn.execute(text("DELETE FROM asset_registry.audit_logs"))
                         else:
-                            conn.execute(text("UPDATE asset_registry.audit_logs SET " + mutation))
+                            # The database now rejects malformed markers. Check that independently,
+                            # then present the same mismatch to the cleanup ownership check.
+                            with pytest.raises(DBAPIError) as rejected, conn.begin_nested():
+                                conn.execute(
+                                    text("UPDATE asset_registry.audit_logs SET " + mutation)
+                                )
+                            assert getattr(rejected.value.orig, "sqlstate", None) == "23514"
+                            original = bootstrap_marker
+
+                            def mismatched(connection, marker):
+                                owner, action, kind = original(connection, marker)
+                                return (
+                                    None if phase == "lost" else owner,
+                                    "auth.login_succeeded"
+                                    if phase in {"action", "both"}
+                                    else action,
+                                    "unknown" if phase in {"type", "both"} else kind,
+                                )
+
+                            monkeypatch.setattr(__name__ + ".bootstrap_marker", mismatched)
                     after_setup = snapshot()
             except RuntimeError as exc:
                 expected = {

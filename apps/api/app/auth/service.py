@@ -254,9 +254,7 @@ class AuthService:
     ) -> Iterator[tuple[Connection, Principal]]:
         """Authenticate, authorize and mutate in one single-user transaction."""
         with self.engine.begin() as conn:
-            actor = principal_from(self.require(conn, token, csrf, write=True))
-            if scope_for(actor, permission) is Scope.DENY:
-                raise Denied(403, "FORBIDDEN")
+            _, actor = self._write_actor(conn, token, csrf, permission)
             owner = None
             if owner_under_lock is not None:
                 owner = owner_under_lock(conn)
@@ -264,6 +262,41 @@ class AuthService:
                 actor = principal_from(self.require(conn, token, csrf, write=True))
             authorize(actor, permission, owner_id=owner)
             yield conn, actor
+
+    def _write_actor(
+        self, conn: Connection, token: str | None, csrf: str | None, permission: Permission
+    ):
+        row = self.require(conn, token, csrf, write=True)
+        actor = principal_from(row)
+        if scope_for(actor, permission) is Scope.DENY:
+            raise Denied(403, "FORBIDDEN")
+        return row, actor
+
+    @contextmanager
+    def authorized_asset_write(
+        self, token: str | None, csrf: str | None, permission: Permission
+    ) -> Iterator[tuple[Connection, Principal, Callable[[], None]]]:
+        if permission not in (Permission.ASSET_CREATE, Permission.ASSET_EDIT):
+            raise Denied(403, "FORBIDDEN")
+        with self.engine.begin() as conn:
+            initial, actor = self._write_actor(conn, token, csrf, permission)
+            authorize(actor, permission)
+            identity = (initial["session_id"], initial["auth_version"], actor)
+            active = True
+
+            def recheck() -> None:
+                if not active:
+                    raise RuntimeError("Write scope ended")
+                row, current = self._write_actor(conn, token, csrf, permission)
+                if (row["session_id"], row["auth_version"], current) != identity:
+                    raise Denied(401, "UNAUTHENTICATED")
+                authorize(current, permission)
+
+            try:
+                yield conn, actor, recheck
+                recheck()
+            finally:
+                active = False
 
     def login(self, email: str, password: str, peer: bytes, request_id: UUID, token: str | None):
         with self.engine.connect() as conn:
@@ -306,6 +339,7 @@ class AuthService:
                 )
             ):
                 secret = secrets.token_urlsafe(32)
+                session_id = uuid4()
                 started = now(conn)
                 expires = started + timedelta(hours=12)
                 conn.execute(
@@ -315,7 +349,7 @@ class AuthService:
                     VALUES (:id,:user,:digest,:version,:started,:expiry)
                 """),
                     {
-                        "id": uuid4(),
+                        "id": session_id,
                         "user": current["id"],
                         "digest": digest(secret),
                         "version": current["auth_version"],
@@ -324,7 +358,7 @@ class AuthService:
                     },
                 )
                 audit(conn, "login_succeeded", request_id, current["id"], current["id"])
-                result = (current, expires, secret)
+                result = (dict(current, session_id=session_id), expires, secret)
             else:
                 audit(
                     conn,
