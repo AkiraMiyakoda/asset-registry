@@ -187,16 +187,17 @@ class AuthService:
         if retry:
             raise Denied(429, "RATE_LIMITED", retry=retry)
 
-    def _find_session(self, conn: Connection, token: str | None, *, lock=False):
+    def _find_session(self, conn: Connection, token: str | None, *, lock=False, shared=False):
         if token is None:
             return None
         # Lock the user first. Validate again after waiting for an earlier mutation.
         params = {"digest": digest(token)}
-        if lock:
+        if lock or shared:
+            mode = "UPDATE" if lock else "SHARE"
             conn.execute(
-                text("""
+                text(f"""
                 SELECT u.id FROM asset_registry.sessions s JOIN asset_registry.users u ON u.id=s.user_id
-                WHERE s.token_digest=:digest FOR UPDATE OF u
+                WHERE s.token_digest=:digest FOR {mode} OF u
             """),
                 params,
             ).one_or_none()
@@ -226,6 +227,21 @@ class AuthService:
             if csrf is None or not csrf.isascii() or not hmac.compare_digest(expected, csrf):
                 raise Denied(403, "CSRF_INVALID")
         return user
+
+    @contextmanager
+    def authorized_read(
+        self, token: str | None, permission: Permission
+    ) -> Iterator[tuple[Connection, Principal]]:
+        """Materialize the response under a shared user lock, then check expiry before release."""
+        with self.engine.begin() as conn:
+            row = self._find_session(conn, token, shared=True)
+            actor = principal_from(row)
+            if scope_for(actor, permission) is Scope.DENY:
+                raise Denied(403, "FORBIDDEN")
+            yield conn, actor
+            current = self.require(conn, token)
+            if principal_from(current) != actor or current["session_id"] != row["session_id"]:
+                raise Denied(401, "UNAUTHENTICATED")
 
     @contextmanager
     def authorized_write(

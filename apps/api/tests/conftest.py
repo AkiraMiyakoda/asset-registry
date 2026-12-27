@@ -31,7 +31,8 @@ def compose():
     project = os.environ.get("TEST_COMPOSE_PROJECT", "")
     if not re.fullmatch(r"asset-m104-[a-zA-Z0-9]+", project):
         pytest.fail("Run isolated DB tests using scripts/test-db.sh")
-    assert os.environ["POSTGRES_DB"] == "asset_registry_test"
+    if os.environ.get("POSTGRES_DB") != "asset_registry_test":
+        pytest.fail("Unexpected database")
 
     def run(*args):
         return subprocess.check_output(

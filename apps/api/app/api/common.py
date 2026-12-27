@@ -17,7 +17,6 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.auth.authorization import (
     Permission,
     Principal,
-    principal_from,
 )
 from app.auth.security import Busy, origin
 from app.auth.service import AuthService, Denied
@@ -242,10 +241,13 @@ COOKIE_SECURITY: list[dict[str, list[str]]] = [{"SessionCookie": []}]
 WRITE_SECURITY: list[dict[str, list[str]]] = [{"SessionCookie": [], "CsrfHeader": []}]
 
 
-def require_reader(request: Request) -> Principal:
+@contextmanager
+def authorized_read(
+    request: Request, permission: Permission
+) -> Iterator[tuple[Connection, Principal]]:
     service = get_service(request)
-    with service.engine.connect() as conn:
-        return principal_from(service.require(conn, cookie_token(request, service)))
+    with service.authorized_read(cookie_token(request, service), permission) as operation:
+        yield operation
 
 
 @contextmanager
