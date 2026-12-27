@@ -2,7 +2,7 @@
 
 [Issue #15](https://github.com/AkiraMiyakoda/asset-registry/issues/15) ｜ [仕様 v0.1.0](specification.md) ｜ [開発計画](development-plan.md) ｜ [検証計画](test-strategy.md#m2-資産管理の検証計画)
 
-基準は M1 完了時の `83d0287a2d4173f9fea2c2cef83c1cbea978d9b1`。2026-12-28 に管理者が D-M2-01〜12 と全状態での基本情報訂正、業務監査、書き込み再確認の方針を承認した。以下は将来の実装設計。補足の数値境界・応答・SQL・画面挙動を含む文書は[第1回指摘への対応](m2-01-review-01-response.md)を反映し、限定的な第2回独立設計レビュー待ち。[現行 OpenAPI](openapi.json) は認証・ヘルスチェックのみ。
+基準は M1 完了時の `83d0287a2d4173f9fea2c2cef83c1cbea978d9b1`。2026-12-28 に管理者が D-M2-01〜12 と全状態での基本情報訂正、業務監査、書き込み再確認の方針を承認した。以下は将来の実装設計。[第1回指摘への対応](m2-01-review-01-response.md)と第2回独立設計レビューを経て、[M2-01 は完了承認済み](#人間による最終承認)。[現行 OpenAPI](openapi.json) は認証・ヘルスチェックのみ。
 
 ## 要求と判断の対応
 
@@ -127,3 +127,9 @@ Web が防ぐのは確認前・不一致時のアプリによる表示と再送�
 M2-02 は日英 README のホスト起動例と関連設定（Docker と同じ `--no-access-log`）、認証サービス・Identity・認証契約試験、apps/api 配下の assets、API ルーター、既存共通境界、監査定義、Alembic、試験と生成契約が対象。M2-03 は apps/web の App、認証状態と履歴照合・複数タブ制御、ナビ、資産画面と試験。M2-04 は両側のダッシュボードと総合確認。M2-01 ではこれらを変更しない。
 
 M3 の貸出者は MEMBER の詳細で他人の氏名・メールを取得も出力もせず、他人への貸出有無のみ示す。M4 は監査閲覧と CSV 詳細（D-05 の残り）を確定する。M5 の本番相当検証、[M1 の受容事項](m1-08-verification.md#後続工程への引継ぎ)を維持する。
+
+## 人間による最終承認
+
+2026-12-28、プロジェクト管理者は [PR #16](https://github.com/AkiraMiyakoda/asset-registry/pull/16) の [全2回の独立設計レビュー](reviews/m2-01-summary.md)を確認した。第2回対象 `efe08ff5f2c9afbcb708bd715edac79989d00f29` の[必須 CI は7件成功](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52165162778)。M201-01〜04 は全件 Resolved、新規指摘・必須修正は0件。管理者は [ADR-0015](adr/0015-asset-model.md)・[ADR-0016](adr/0016-asset-api-audit.md) を正式採択し、M2-01 の完了を承認した。第3回独立設計レビューは不要と判断した。
+
+承認は資産管理の設計に限定する。Resolved は設計上の解消であり、業務機能や認証 API の追加部分は未実装・動作未検証。M2 全体の受入は未完了。M2-02 の着手には別途指示を要する。
