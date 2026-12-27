@@ -3,13 +3,23 @@ import { test } from './fixture';
 
 const path = '/api/v1/assets';
 const list = '#/assets';
-async function login(page: Page, password: string, member = false) {
+async function login(
+  page: Page,
+  password: string,
+  member = false,
+  openList = true,
+) {
   await page.goto('/');
   await page
     .getByLabel('メールアドレス')
     .fill(member ? 'other@example.com' : 'browser@example.com');
   await page.getByLabel('パスワード', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'ログイン' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'ダッシュボード' }),
+  ).toBeVisible();
+  if (!openList) return;
+  await page.getByRole('link', { name: '資産一覧' }).click();
   await expect(page.getByRole('heading', { name: '資産一覧' })).toBeVisible();
 }
 function observe(page: Page) {
@@ -435,4 +445,164 @@ test('form boundaries and error description', async ({ page, users }) => {
   await expect(code).toHaveCSS('border-top-color', 'rgb(173, 55, 55)');
   await expect(code).toHaveAccessibleDescription(/管理番号を入力してください/);
   await expect(code).toBeFocused();
+});
+
+test('dashboard counts, fresh filter requests, history and keyboard on both roles', async ({
+  page,
+  users,
+}) => {
+  await login(page, users.password, false, false);
+  const total = page.getByRole('button', { name: /資産総数/ });
+  await expect(total).toContainText('0件');
+  await expect(page.locator('.counts strong')).toHaveText([
+    '0件',
+    '0件',
+    '0件',
+    '0件',
+  ]);
+  await seed(page, users.assets, 6);
+  await page.reload();
+  await expect(total).toContainText('6件');
+  if (process.env.TEST_CAPTURE_DIR)
+    await page.screenshot({
+      path: process.env.TEST_CAPTURE_DIR + '/dashboard.png',
+    });
+  await total.click();
+  await page.getByRole('searchbox').fill('EQ-003');
+  await page.getByLabel('カテゴリ').fill('端末');
+  await page.getByRole('button', { name: '検索', exact: true }).click();
+  await expect(page.locator('tbody tr')).toHaveCount(1);
+  await page.getByRole('link', { name: 'ダッシュボード' }).click();
+  await expect(total).toBeVisible();
+  await page.setViewportSize({ width: 375, height: 740 });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(375);
+  await expect(
+    page.getByRole('heading', { name: 'ダッシュボード' }),
+  ).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(total).toBeFocused();
+  await expect(total).toHaveCSS('outline-width', '3px');
+  const urls = observe(page);
+  for (const [label, status] of [
+    ['資産総数', ''],
+    ['利用可能', 'AVAILABLE'],
+    ['貸出中', 'ON_LOAN'],
+    ['メンテナンス中', 'MAINTENANCE'],
+    ['廃棄・除籍済み', 'RETIRED'],
+  ] as const) {
+    urls.length = 0;
+    await page.getByRole('button', { name: new RegExp(label) }).press('Enter');
+    if (!status || status === 'AVAILABLE')
+      await expect(page.locator('tbody tr')).toHaveCount(6);
+    else
+      await expect(
+        page.getByText('条件に一致する資産はありません。'),
+      ).toBeVisible();
+    const query = { page: '1', page_size: '20', ...(status ? { status } : {}) };
+    expect(urls.length).toBeGreaterThan(0);
+    for (const u of urls)
+      expect(Object.fromEntries(u.searchParams)).toEqual(query);
+    await page.goBack();
+    await expect(total).toContainText('6件');
+  }
+  await page.goForward();
+  await expect(
+    page.getByText('条件に一致する資産はありません。'),
+  ).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('combobox')).toHaveValue('RETIRED');
+  await expect(
+    page.getByText('条件に一致する資産はありません。'),
+  ).toBeVisible();
+  expect(urls.at(-1)?.searchParams.get('status')).toBe('RETIRED');
+  await page.getByRole('button', { name: 'ログアウト' }).click();
+  await expect(page.getByRole('heading', { name: 'ログイン' })).toBeVisible();
+  await login(page, users.other, true, false);
+  await expect(total).toContainText('6件');
+  await expect(page.locator('.counts strong')).toHaveText([
+    '6件',
+    '0件',
+    '0件',
+    '0件',
+  ]);
+  await page.getByRole('button', { name: /利用可能/ }).click();
+  await expect(page.locator('tbody tr')).toHaveCount(6);
+  await page.goto('/#/dashboard');
+  await expect(total).toContainText('6件');
+});
+
+test('dashboard failure is distinct from zero and logout clears the counts', async ({
+  page,
+  users,
+  context,
+}) => {
+  await page.route('**/api/v1/dashboard', (route) => route.abort(), {
+    times: 1,
+  });
+  await login(page, users.password, false, false);
+  await expect(page.getByRole('alert')).toContainText('通信に失敗');
+  await expect(page.locator('.overview')).toHaveCount(0);
+  await page.getByRole('button', { name: '再試行' }).click();
+  await expect(page.getByText('資産はまだ登録されていません。')).toBeVisible();
+  const other = await context.newPage();
+  await other.goto('/#/account');
+  await other.getByRole('button', { name: 'ログアウト' }).click();
+  await expect(page.getByRole('heading', { name: 'ログイン' })).toBeVisible();
+  await expect(page.locator('.overview')).toHaveCount(0);
+});
+
+test('a late dashboard cannot restore counts after another tab changes user', async ({
+  page,
+  users,
+  context,
+}) => {
+  await login(page, users.password, false, false);
+  await expect(page.getByText('資産はまだ登録されていません。')).toBeVisible();
+  const other = await context.newPage();
+  await other.goto('/#/account');
+  await expect(other.getByRole('button', { name: 'ログアウト' })).toBeVisible();
+  await page.evaluate(() => {
+    const read = Response.prototype.json;
+    Response.prototype.json = async function () {
+      const data = await read.call(this);
+      if (new URL(this.url).pathname === '/api/v1/dashboard') {
+        Response.prototype.json = read;
+        await new Promise<void>((resolve) => {
+          window.addEventListener('deliver-dashboard', () => resolve(), {
+            once: true,
+          });
+          document.body.dataset.dashboard = 'held';
+        });
+        document.body.dataset.dashboard = 'released';
+      }
+      return data;
+    };
+    window.dispatchEvent(new PageTransitionEvent('pageshow'));
+  });
+  await expect(page.locator('body')).toHaveAttribute('data-dashboard', 'held');
+  await seed(other, users.assets, 1);
+  await other.getByRole('button', { name: 'ログアウト' }).click();
+  await expect(page.getByRole('heading', { name: 'ログイン' })).toBeVisible();
+  await login(other, users.other, true, false);
+  await expect(page.getByText('別の検証利用者 (MEMBER)')).toBeVisible();
+  await page.getByRole('link', { name: 'ダッシュボード' }).click();
+  const total = page.getByRole('button', { name: /資産総数/ });
+  await expect(total).toContainText('1件');
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event('deliver-dashboard')),
+  );
+  await expect(page.locator('body')).toHaveAttribute(
+    'data-dashboard',
+    'released',
+  );
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => done())),
+      ),
+  );
+  await expect(total).toContainText('1件');
+  await expect(page.getByText('資産はまだ登録されていません。')).toHaveCount(0);
 });

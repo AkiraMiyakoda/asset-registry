@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { api } from '../../api/client';
 import type { Access } from '../auth/session';
 import {
+  dashboard,
   list,
   date,
   fields,
@@ -18,6 +19,7 @@ import {
   type Query,
 } from './model';
 import { useRequest, errorText } from './useRequest';
+import { Dashboard } from './Dashboard';
 import { AssetForm } from './AssetForm';
 
 export function Status({ value }: { value: Asset['status'] }) {
@@ -40,6 +42,7 @@ function Notice({ text }: { text: string }) {
 }
 
 export function Assets({ access }: { access: Access }) {
+  if (access.hash === dashboard) return <Dashboard access={access} />;
   const route = routeInfo(access.hash);
   const admin = access.view.identity.user.role === 'ADMIN';
   if (route.kind === 'unknown')

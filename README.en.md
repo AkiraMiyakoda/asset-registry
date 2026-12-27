@@ -8,17 +8,17 @@ A human maintainer approves the requirements and design, decides which risks to 
 
 ## Progress and quality metrics
 
-**M2-03 completed on December 28, 2026.** The authentication and asset management screens and APIs are available. The dashboard has not been implemented.
+**The maintainer approved M2 completion on December 28, 2026.** Authentication, asset management, search and the dashboard are available through the Web UI and API. The [independent review](docs/reviews/m2-04-summary.md) covers all four M2 stages.
 
-| Metric at [approval](docs/m2-03-verification.md#人間による最終承認) | Result |
+| Metric at [M2 approval](docs/m2-04-verification.md#人間による最終承認) | Result |
 | --- | ---: |
 | [Accepted architecture decision records (ADRs)](docs/adr/README.md) | 16 |
-| API unit / PostgreSQL integration / combined | 181 / 87 / 268 |
-| Web unit / Chromium E2E tests | 68 / 18 |
-| **Distinct tests passed** | **354** |
-| API line coverage | 92.99% (981/1,055 lines) |
-| Web line coverage | 92.46% (466/504 lines) |
-| [Required CI checks on the approved commit](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52181421659) | 7/7 passed |
+| API unit / PostgreSQL integration / combined | 188 / 89 / 277 |
+| Web unit / Chromium E2E tests | 79 / 21 |
+| **Distinct tests passed** | **377** |
+| API line coverage | 94.63% (1,023/1,081 lines) |
+| Web line coverage | 92.67% (481/519 lines) |
+| [Required CI checks on the approved commit](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52185630476) | 7/7 passed |
 
 ## AI-driven development process
 
@@ -57,6 +57,10 @@ The [original test](docs/m2-02-verification.md#初回実装時の記録と再確
 - The [second M2-03 review](docs/reviews/m2-03-summary.md) confirmed all four fixes. The maintainer [approved completion](docs/m2-03-verification.md#人間による最終承認) without further changes or a third review.
 - The [database readiness analysis](docs/adr/0011-readiness-probe.md) records the alternatives considered and the reasons for rejecting them.
 
+### Preliminary SQL measurements with 10,000 assets
+
+At the expected scale of 10,000 assets, we inspected query plans with `EXPLAIN ANALYZE` and [recorded the median, p95 and maximum](docs/m2-04-performance.md) for seven queries. Dashboard SQL took 0.703 ms at p95. An independent reviewer repeated the measurements in a separate session. The results support adding no new indexes or dedicated summary table at this stage. Production-like API performance testing remains scheduled for M5.
+
 ### Design choices and verification results
 
 | Problem | Design | Observed result and evidence |
@@ -78,15 +82,19 @@ The system is a [modular monolith](docs/architecture.md) for a single organizati
 
 ## Features and roadmap
 
-The [development plan](docs/development-plan.md) records completion of [M1](docs/m1-08-verification.md#人間による最終承認), M2-01, M2-02 and M2-03.
+The [development plan](docs/development-plan.md) records completion of [M1](docs/m1-08-verification.md#人間による最終承認) and [M2](docs/m2-04-verification.md#人間による最終承認).
 
 - **Authentication UI and API** — The Japanese UI shows API connectivity and lets users sign in, check their email address and session expiry, change their password and sign out. An interactive CLI creates the initial administrator. The API audits authentication events.
-- **Asset management API** — Authenticated ADMIN and MEMBER users can [list, search and view assets](docs/openapi.json). Only ADMIN users can register assets and correct basic information. Writes require a same-origin request and a CSRF token. Send the retrieved `version` when editing and fetch the asset again on conflict.
-- **Asset UI** — The [asset list](docs/images/m2-03-assets.png) opens after sign-in. Select a code or name to see [details](docs/images/m2-03-detail.png). ADMIN users can register and edit assets. On conflict, retrieve and compare the latest values before editing again. Account details and password changes are under アカウント (Account).
-- **Planned work** — M2-04 covers the dashboard and M2 integration testing. M3 covers loans, returns and user management. M4 adds audit browsing and CSV. M5 covers performance and backup restoration tests. A public demo is also planned.
+- **Asset management API** — Authenticated ADMIN and MEMBER users can [list, search and view assets and retrieve counts by status](docs/openapi.json). Only ADMIN users can register assets and correct basic information. Writes require a same-origin request and a CSRF token. Send the retrieved `version` when editing and fetch the asset again on conflict.
+- **Asset UI** — The dashboard opens after sign-in. Select the total to open the [asset list](docs/images/m2-03-assets.png) or a status count to see a filtered list. Select a code or name to see [details](docs/images/m2-03-detail.png). ADMIN users can register and edit assets. On conflict, retrieve and compare the latest values before editing again. Account details and password changes are under アカウント (Account).
+- **Planned work** — M3 covers loans, returns, status changes and user management. M4 adds audit browsing and CSV. M5 covers performance and backup restoration tests. A public demo is also planned.
 
 <details>
 <summary>Asset screens with fictional test data</summary>
+
+The screenshots use separate test fixtures, so asset counts differ.
+
+![Dashboard](docs/images/m2-04-dashboard.png)
 
 ![Asset list and filters](docs/images/m2-03-assets.png)
 
@@ -96,7 +104,7 @@ The [development plan](docs/development-plan.md) records completion of [M1](docs
 
 ## Testing strategy and quality gates
 
-The [test strategy](docs/test-strategy.md) uses pytest and Vitest for input boundaries, PostgreSQL for constraints, concurrency and rollback, and Playwright with Chromium for [authentication flows](docs/m1-07-verification.md) and [asset screens](docs/m2-03-verification.md). The 268 API tests include 87 integration tests. Integration reruns, 21 unit tests repeated under optimized Python and additional independent checks are excluded from the total of 354.
+The [test strategy](docs/test-strategy.md) uses pytest and Vitest for input boundaries, PostgreSQL for constraints, concurrency and rollback, and Playwright with Chromium for [authentication flows](docs/m1-07-verification.md) and [asset screens](docs/m2-03-verification.md). The 277 API tests include 89 PostgreSQL integration tests. The total of 377 excludes reruns, additional independent checks and performance measurements.
 
 The seven required checks are Web quality, API quality, PostgreSQL integration, Chromium E2E, API contract, Dependency audit and Secret scan. Minimum line coverage is 80% for the API and 70% for the web app. Counts and coverage alone cannot establish whether a race occurred or whether a test expected the right outcome.
 
@@ -109,6 +117,7 @@ The maintainer kept the quality gates in place and weighed the benefit of more t
 - **[Environment and operations](docs/m1-08-verification.md)** — Verification used an isolated clone on an existing Linux host and GitHub Actions. A fresh OS, shared libraries on minimal Linux, production-like HTTPS, multiple workers, sustained load, Safari and physical iOS devices remain unverified.
 - **[Asset API boundaries](docs/m2-02-verification.md#境界と引継ぎ)** — Time can pass between the final session check and commit. A single SQL statement returns the count and items, but separate pages can reflect intervening changes.
 - **[Asset UI verification](docs/m2-03-verification.md#受容した制約と引継ぎ)** — BFCache events, HTTP 503 and network failures were simulated. Actual BFCache restoration, assistive technology and a full accessibility audit remain unverified.
+- **[Dashboard](docs/m2-04-verification.md)** — Counts and list results can differ if data changes between requests. M3 will verify counts after loans, returns and status changes.
 
 ## Setup and development
 

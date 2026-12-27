@@ -7,6 +7,7 @@ from sqlalchemy.orm import sessionmaker
 from app.api.assets import router as asset_router
 from app.api.auth import router as auth_router
 from app.api.common import LimitJsonBody, api_boundary, validation_error
+from app.api.dashboard import router as dashboard_router
 from app.api.health import router as health_router
 from app.auth.security import AuthSettings
 from app.auth.service import AuthService
@@ -53,13 +54,14 @@ class AssetRegistryAPI(FastAPI):
             "CsrfHeader": {"type": "apiKey", "in": "header", "name": "X-CSRF-Token"},
         }
         for path, operations in schema["paths"].items():
-            if not path.startswith(("/api/v1/auth/", "/api/v1/assets")):
+            business = path.startswith("/api/v1/assets") or path == "/api/v1/dashboard"
+            if not business and not path.startswith("/api/v1/auth/"):
                 continue
             for operation in operations.values():
                 for status, response in operation.get("responses", {}).items():
                     headers = response.setdefault("headers", {})
                     headers["X-Request-ID"] = {"schema": {"type": "string", "format": "uuid"}}
-                    if path.startswith("/api/v1/assets"):
+                    if business:
                         headers["Cache-Control"] = {
                             "schema": {"type": "string", "const": "no-store"}
                         }
@@ -83,6 +85,7 @@ def create_app() -> FastAPI:
     application.include_router(health_router)
     application.include_router(auth_router)
     application.include_router(asset_router)
+    application.include_router(dashboard_router)
     application.middleware("http")(api_boundary)
     application.add_exception_handler(RequestValidationError, validation_error)
     application.add_middleware(LimitJsonBody)

@@ -462,3 +462,95 @@ it('distinguishes unset values from literal markers on both sides', async () => 
   expect(cells('備考')).toEqual(['未設定', '「未設定」']);
   expect((input('型番') as HTMLInputElement).value).toBe('　');
 });
+
+const overview = '#/dashboard';
+const summary = {
+  total: 10,
+  by_status: { AVAILABLE: 1, ON_LOAN: 2, MAINTENANCE: 3, RETIRED: 4 },
+};
+it.each(['ADMIN', 'MEMBER'])(
+  'opens dashboard for %s and shows all counts',
+  async (role) => {
+    const { requests } = mount('/', () => Response.json(summary), role, null);
+    await screen.findByText('状態別の内訳');
+    expect(location.hash).toBe(overview);
+    expect(new URL(requests[0]!.url).pathname).toBe('/api/v1/dashboard');
+    expect(requests[0]!.cache).toBe('no-store');
+    expect(
+      screen.getByRole('region', { name: '資産の集計' }).textContent,
+    ).toMatch(
+      /資産総数10件.*利用可能1件.*貸出中2件.*メンテナンス中3件.*廃棄・除籍済み4件/,
+    );
+  },
+);
+it.each([
+  ['資産総数', ''],
+  ['利用可能', 'AVAILABLE'],
+  ['貸出中', 'ON_LOAN'],
+  ['メンテナンス中', 'MAINTENANCE'],
+  ['廃棄・除籍済み', 'RETIRED'],
+])('starts a clean query for %s', async (label, status) => {
+  const { requests } = mount(overview, (r) =>
+    Response.json(r.url.endsWith('/dashboard') ? summary : page),
+  );
+  fireEvent.click(
+    await screen.findByRole('button', { name: new RegExp(label) }),
+  );
+  await screen.findByText(row.name);
+  expect(Object.fromEntries(new URL(requests[1]!.url).searchParams)).toEqual({
+    page: '1',
+    page_size: '20',
+    ...(status ? { status } : {}),
+  });
+  expect(history.state.session_epoch).toBe(epoch);
+});
+it.each([503, 0])(
+  'retries dashboard after failure %i without displaying a false zero',
+  async (status) => {
+    let calls = 0;
+    mount(overview, () => {
+      if (++calls === 1) {
+        if (!status) throw new Error();
+        return Response.json({}, { status });
+      }
+      return Response.json({
+        total: 0,
+        by_status: { AVAILABLE: 0, ON_LOAN: 0, MAINTENANCE: 0, RETIRED: 0 },
+      });
+    });
+    const retry = await screen.findByText('再試行');
+    expect(screen.queryByText('資産総数')).toBeNull();
+    fireEvent.click(retry);
+    await screen.findByText('資産はまだ登録されていません。');
+    expect(calls).toBe(2);
+  },
+);
+it('drops a delayed dashboard after session replacement', async () => {
+  let finish!: (r: Response) => void;
+  const { requests, identity } = mount(overview, (r) =>
+    r.url.endsWith('/dashboard')
+      ? new Promise<Response>((done) => {
+          finish = done;
+        })
+      : Response.json(page),
+  );
+  await screen.findByText('資産件数を読み込んでいます…');
+  await waitFor(() => expect(requests).toHaveLength(1));
+  identity.session_epoch = 'b'.repeat(64);
+  identity.user.id = 'different';
+  identity.user.role = 'MEMBER';
+  fireEvent(window, new Event('pageshow'));
+  await screen.findByText(row.name);
+  expect(requests[0]!.signal.aborted).toBe(true);
+  await act(async () => finish(Response.json(summary)));
+  expect(screen.queryByText('資産総数')).toBeNull();
+});
+it('clears a dashboard on session expiry', async () => {
+  const { identity, requests } = mount(overview, () => Response.json(summary));
+  await screen.findByText('資産総数');
+  identity.session_epoch = 'expired';
+  fireEvent(window, new Event('pageshow'));
+  await screen.findByRole('heading', { name: 'ログイン' });
+  expect(screen.queryByText('資産総数')).toBeNull();
+  expect(requests).toHaveLength(1);
+});
