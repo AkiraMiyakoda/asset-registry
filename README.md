@@ -14,16 +14,19 @@ Web は TypeScript・React・Vite、API は Python・FastAPI を使用します�
 
 ## Docker Compose で起動
 
+Docker Engine と Compose に加え、初回の設定ファイル作成には `python3`、認証鍵の生成には `openssl` を使います。
+
 ローカル構成は Vite、FastAPI、PostgreSQL 18、一回実行の Alembic 移行ジョブです。[DB 開発手順](docs/database-development.md)に沿って追跡対象外の `.env` に3種類のローカルパスワードを用意してから、次を実行します。
 
 ```sh
 docker compose config --quiet
 docker compose up -d --build --wait
 docker compose ps --all
-docker compose stop
 ```
 
 Web は既定でループバックの 5173 ポートに公開します。ポートが競合する場合は `.env` で `WEB_PORT` を変更してください。停止後も PostgreSQL のボリュームは保持されます。DB ロール、準備状態、移行、復旧は開発手順を参照してください。
+
+起動中に [Web 画面](http://127.0.0.1:5173) で API 接続を確認します。ポートを変更した場合は URL と認証用の `AUTH_ORIGIN` にも反映してください。確認後は `docker compose stop` で停止し、同じ構成を `docker compose up -d --no-build --wait` で再起動できます。
 
 ### 認証を試す
 
@@ -48,6 +51,8 @@ npm --version   # 11.21.3
 `EBADENGINE` が出た場合は、エラーの `Actual` と上のバージョンを照合します。Web を別の端末で起動する場合は、その端末でも同じバージョンを選択します。
 
 ### Python の導入
+
+Linux x86_64（glibc）では [uv 0.13.9](https://github.com/astral-sh/uv/releases/tag/0.13.9) の `uv-x86_64-unknown-linux-gnu.tar.gz` を展開し、`uv` のあるディレクトリを PATH の先頭に追加できます。
 
 `uv --version` で 0.13.9 を確認し、`uv python install 3.14.11` を試します。この uv の配布カタログに対象ビルドがない場合は `No download found` になります。Linux x86_64（glibc）では、[Astral の配布アーカイブ](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215)を取得して展開できます。
 
@@ -122,6 +127,8 @@ contract=$(mktemp)
 ## 品質検査
 
 上記の固定ツールとロックファイルで依存を導入してから、[M1-04 で整備した品質管理・自動テスト・CI 基盤](docs/m1-04-review-response.md#第2回独立レビューと最終承認)の共通コマンドを実行します。API の行カバレッジは単体テストと隔離した PostgreSQL での統合テストを合わせて計測します。
+
+DB 試験には Docker Compose、Bash、`python3`、`setsid` が必要です。E2E は下記の手順で取得する Chromium を起動できる Linux 環境で実行してください。
 
 ```sh
 npm --prefix apps/web run check
