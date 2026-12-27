@@ -138,3 +138,9 @@ apps/web/node_modules/.bin/playwright install chromium
 ```
 
 Docker 検証スクリプトは隔離プロジェクトを作成し、終了時に回収します。準備確認の障害試験は `./scripts/test-db.sh fault` で実行します。[テスト戦略](docs/test-strategy.md)、[M1-04 検証記録](docs/m1-04-verification.md)、[M1-05 検証記録](docs/m1-05-verification.md)を参照してください。
+
+## M1-06 の追加検証と開発の優先順位
+
+[M1-06 の認可基盤](https://github.com/AkiraMiyakoda/asset-registry/pull/9)では、通常の回帰試験と[必須 CI 7 項目](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52148617511)がすべて成功しました。AI 開発支援ツールの安全上の制約により、追加の失敗注入試験 5 種類は実施していません。これらの条件でセッション期限切れのテストが異常を検出できるかは未検証です。
+
+プロジェクト管理者は、この未検証範囲を明記したうえで、ポートフォリオ全体の完成を優先すると判断しました。既存の品質基準と必須 CI は維持します。M1-06 の完了承認は、開発の優先順位とは別に人間が判断します。
