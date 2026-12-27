@@ -103,6 +103,7 @@ export function changes(
   };
 }
 
+export const dashboard = '#/dashboard';
 export const list = '#/assets';
 export function listURL(query: Query) {
   const p = new URLSearchParams();
@@ -147,11 +148,10 @@ export function confirmedRoute(epoch: string) {
   const saved = history.state?.session_epoch;
   const mismatch = saved !== undefined && saved !== epoch;
   const reset =
-    !hash ||
     mismatch ||
     (hash.includes('?') &&
       (!hash.startsWith(list + '?') || saved !== epoch || !parseQuery(hash)));
-  const route = reset ? list : hash;
+  const route = !hash ? dashboard : reset ? list : hash;
   history.replaceState({ session_epoch: epoch }, '', route);
   return route;
 }

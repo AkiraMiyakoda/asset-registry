@@ -8,9 +8,9 @@ A human maintainer approves the requirements and design, decides which risks to 
 
 ## Progress and quality metrics
 
-**M2-03 completed on December 28, 2026.** The authentication and asset management screens and APIs are available. The dashboard has not been implemented.
+**M2-03 completed on December 28, 2026.** The authentication and asset management screens and APIs are available. M2-04 adds the dashboard. All 377 automated tests passed in [local verification](docs/m2-04-verification.md). M2-04 and M2 as a whole await independent review and final approval.
 
-| Metric at [approval](docs/m2-03-verification.md#人間による最終承認) | Result |
+| Metric at [M2-03 approval](docs/m2-03-verification.md#人間による最終承認) | Result |
 | --- | ---: |
 | [Accepted architecture decision records (ADRs)](docs/adr/README.md) | 16 |
 | API unit / PostgreSQL integration / combined | 181 / 87 / 268 |
@@ -82,11 +82,15 @@ The [development plan](docs/development-plan.md) records completion of [M1](docs
 
 - **Authentication UI and API** — The Japanese UI shows API connectivity and lets users sign in, check their email address and session expiry, change their password and sign out. An interactive CLI creates the initial administrator. The API audits authentication events.
 - **Asset management API** — Authenticated ADMIN and MEMBER users can [list, search and view assets](docs/openapi.json). Only ADMIN users can register assets and correct basic information. Writes require a same-origin request and a CSRF token. Send the retrieved `version` when editing and fetch the asset again on conflict.
-- **Asset UI** — The [asset list](docs/images/m2-03-assets.png) opens after sign-in. Select a code or name to see [details](docs/images/m2-03-detail.png). ADMIN users can register and edit assets. On conflict, retrieve and compare the latest values before editing again. Account details and password changes are under アカウント (Account).
-- **Planned work** — M2-04 covers the dashboard and M2 integration testing. M3 covers loans, returns and user management. M4 adds audit browsing and CSV. M5 covers performance and backup restoration tests. A public demo is also planned.
+- **Asset UI** — The dashboard opens after sign-in. Select the total to open the [asset list](docs/images/m2-03-assets.png) or a status count to see a filtered list. Select a code or name to see [details](docs/images/m2-03-detail.png). ADMIN users can register and edit assets. On conflict, retrieve and compare the latest values before editing again. Account details and password changes are under アカウント (Account).
+- **Planned work** — M3 covers loans, returns and user management. M4 adds audit browsing and CSV. M5 covers performance and backup restoration tests. A public demo is also planned.
 
 <details>
 <summary>Asset screens with fictional test data</summary>
+
+The screenshots use separate test fixtures, so asset counts differ.
+
+![Dashboard](docs/images/m2-04-dashboard.png)
 
 ![Asset list and filters](docs/images/m2-03-assets.png)
 
@@ -96,7 +100,7 @@ The [development plan](docs/development-plan.md) records completion of [M1](docs
 
 ## Testing strategy and quality gates
 
-The [test strategy](docs/test-strategy.md) uses pytest and Vitest for input boundaries, PostgreSQL for constraints, concurrency and rollback, and Playwright with Chromium for [authentication flows](docs/m1-07-verification.md) and [asset screens](docs/m2-03-verification.md). The 268 API tests include 87 integration tests. Integration reruns, 21 unit tests repeated under optimized Python and additional independent checks are excluded from the total of 354.
+The [test strategy](docs/test-strategy.md) uses pytest and Vitest for input boundaries, PostgreSQL for constraints, concurrency and rollback, and Playwright with Chromium for [authentication flows](docs/m1-07-verification.md) and [asset screens](docs/m2-03-verification.md). At M2-03 approval, the 268 API tests included 87 integration tests. Integration reruns, 21 unit tests repeated under optimized Python and additional independent checks are excluded from the total of 354.
 
 The seven required checks are Web quality, API quality, PostgreSQL integration, Chromium E2E, API contract, Dependency audit and Secret scan. Minimum line coverage is 80% for the API and 70% for the web app. Counts and coverage alone cannot establish whether a race occurred or whether a test expected the right outcome.
 

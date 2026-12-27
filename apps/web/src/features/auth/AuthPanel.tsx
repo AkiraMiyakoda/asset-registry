@@ -10,7 +10,12 @@ import {
   snapshot,
   type Snapshot,
 } from './session';
-import { confirmedRoute, discardSearch, list } from '../assets/model';
+import {
+  confirmedRoute,
+  discardSearch,
+  list,
+  dashboard,
+} from '../assets/model';
 import { Assets } from '../assets/Assets';
 type State = 'checking' | 'signed-out' | 'signed-in' | 'unavailable';
 function retryTime(value: string | null): string | undefined {
@@ -247,7 +252,7 @@ export function AuthPanel() {
           if (!view) return signedOut();
           if (data && data.session_epoch !== view.identity.session_epoch)
             throw new Error('Session changed');
-          history.replaceState(null, '', list);
+          history.replaceState(null, '', dashboard);
           show(view);
         }
       } else {
@@ -379,6 +384,12 @@ export function AuthPanel() {
       {state === 'signed-in' && identity && session && (
         <div ref={protectedUI} key={route.generation}>
           <nav aria-label="メイン">
+            <a
+              href={dashboard}
+              aria-current={route.hash === dashboard ? 'page' : undefined}
+            >
+              ダッシュボード
+            </a>
             <a
               href={list}
               aria-current={route.hash.startsWith(list) ? 'page' : undefined}

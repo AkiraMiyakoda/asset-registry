@@ -363,3 +363,88 @@ def test_zero_row_update(stores):
         assert observed == ["update", "rollback"]
         assert response.status_code == 409 and response.json()["code"] == "ASSET_VERSION_CONFLICT"
         assert client.get(url).json() == before and records(stores) == audits
+
+
+DASHBOARD = "/api/v1/dashboard"
+
+
+def test_dashboard_snapshot(stores, caplog):
+    import json
+    import logging
+
+    counts = dict(AVAILABLE=0, ON_LOAN=0, MAINTENANCE=0, RETIRED=0)
+
+    def check(client):
+        statements = []
+        engine = client.app.state.auth.engine
+
+        def record(conn, cursor, sql, *_):
+            if "asset_registry.assets" in sql:
+                statements.append(sql.lower())
+
+        event.listen(engine, "before_cursor_execute", record)
+        try:
+            response = client.get(DASHBOARD)
+        finally:
+            event.remove(engine, "before_cursor_execute", record)
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "no-store"
+        assert UUID(response.headers["x-request-id"])
+        assert len(statements) == 1
+        assert statements[0].count("count(") == 5 and statements[0].count("filter (where") == 4
+        total = sum(counts.values())
+        assert response.json() == dict(total=total, by_status=counts)
+        assert client.get(PATH).json()["total"] == total
+        for status, expected in counts.items():
+            assert client.get(PATH, params={"status": status}).json()["total"] == expected
+        return response.headers["x-request-id"]
+
+    with browser() as (admin, epoch):
+        check(admin)
+        for i, status in enumerate([*counts, "RETIRED"]):
+            result = admin.post(PATH, json=BODY | {"asset_code": f"TEST-{i}"})
+            assert result.status_code == 201
+            asset = result.json()
+            if status != "AVAILABLE":
+                with stores.begin() as conn:
+                    conn.execute(
+                        text("UPDATE asset_registry.assets SET status=:status WHERE id=:id"),
+                        {"status": status, "id": asset["id"]},
+                    )
+            counts[status] += 1
+            check(admin)
+        with caplog.at_level(logging.INFO, logger="uvicorn.error"):
+            request_id = check(admin)
+        logs = [
+            json.loads(r.getMessage())
+            for r in caplog.records
+            if r.name == "uvicorn.error" and request_id in r.getMessage()
+        ]
+        assert len(logs) == 1 and logs[0]["route"] == DASHBOARD and logs[0]["status"] == 200
+        assert set(logs[0]) == {"event", "request_id", "method", "route", "status", "elapsed_ms"}
+        assert epoch not in str(logs) and "TEST-" not in str(logs)
+        assert (
+            admin.patch(PATH + "/" + asset["id"], json={"version": 1, "name": "訂正"}).status_code
+            == 200
+        )
+        check(admin)
+        with stores.begin() as conn:
+            conn.execute(
+                text("UPDATE asset_registry.users SET role='MEMBER' WHERE email=:e"), {"e": OTHER}
+            )
+        with browser(True) as (member, _):
+            check(member)
+        assert len(records(stores)) == 6
+
+
+def test_dashboard_rejects_missing_and_revoked_sessions(stores):
+    with browser() as (client, epoch):
+        cookie = client.cookies.get("asset_session_local")
+        assert client.post("/api/v1/auth/logout", json={}).status_code == 204
+        for token in [None, cookie]:
+            if token:
+                client.cookies.set("asset_session_local", token)
+            r = client.get(DASHBOARD)
+            assert r.status_code == 401 and "by_status" not in r.json()
+            assert r.json()["request_id"] == r.headers["x-request-id"]
+            assert r.headers["cache-control"] == "no-store" and epoch not in r.text

@@ -19,7 +19,9 @@ async function signIn(
   await page.getByLabel('メールアドレス').fill(email);
   await page.getByLabel('パスワード', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'ログイン', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '資産一覧' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'ダッシュボード' }),
+  ).toBeVisible();
   await page.getByRole('link', { name: 'アカウント' }).click();
   await expect(page.getByRole('heading', { name: 'アカウント' })).toBeVisible();
 }
