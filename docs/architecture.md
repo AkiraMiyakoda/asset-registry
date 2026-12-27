@@ -1,6 +1,6 @@
 # Asset Registry アーキテクチャ
 
-**状態 ADR-0001〜0014 採択済み、M1-05 完了、M1-06 第2回独立レビュー・人間の最終承認待ち**。根拠は承認済みの[仕様書 v0.1.0](specification.md)。図は全体設計を示す。Compose による起動と DB 管理は [DB 開発手順](database-development.md) を参照する。
+**状態 ADR-0001〜0014 採択済み、M1-05 完了、M1-06 第3回独立レビュー・人間の最終承認待ち**。根拠は承認済みの[仕様書 v0.1.0](specification.md)。図は全体設計を示す。現在の公開契約は認証とヘルスチェックで、資産・貸出・ユーザー管理・監査閲覧・CSVの業務APIと画面はM2以降に実装する。Compose による起動と DB 管理は [DB 開発手順](database-development.md) を参照する。
 
 ## システム構成
 
@@ -26,7 +26,7 @@ flowchart LR
 | Web | 日本語 UI、入力補助、画面状態、権限別表示。型付きクライアントを通して API を呼び出す |
 | API の HTTP 層 | 入力・出力の検証、セッション・CSRF の検証、エラー変換、request_id の付与。ユースケースを呼ぶ |
 | ユースケース | 現在ロール・本人性・対象の判断、状態遷移、トランザクション管理、監査の記録。永続化モジュールを利用する |
-| 永続化 | クエリ、ORM モデル、制約、ロック。同期 SQLAlchemy Session を通じ PostgreSQL に接続する |
+| 永続化 | クエリ、ORM モデル、制約、ロック。同期 SQLAlchemy 接続 を通じ PostgreSQL に接続する |
 | 移行 | Alembic でスキーマを管理する。実行環境の依存順序は [ADR-0009](adr/0009-containers-environments.md) で扱う |
 
 エラー形式とステータスは仕様第7節に従い、共通ハンドラーが API 応答を組み立てる。HTTP ステータス、処理時間と request_id を記録し、機密値の扱いは[セキュリティ方針](../SECURITY.md)に従う。Web は契約から生成した型を使って通信し、[ADR-0006](adr/0006-api-contract.md) の CI 照合で変更を検出する。
@@ -75,6 +75,7 @@ asset-registry/
 │   ├── web/
 │   │   ├── package.json
 │   │   ├── package-lock.json
+│   │   ├── e2e/                    # Chromium 試験
 │   │   └── src/
 │   │       ├── app/                 # ルーティングと画面構成
 │   │       ├── features/            # 認証・資産・貸出などの画面とテスト
@@ -97,13 +98,13 @@ asset-registry/
 │   ├── architecture.md
 │   ├── openapi.json
 │   └── adr/
-├── tests/e2e/
+├── tests/                         # 隔離試験用 Compose 設定
 └── infra/
 ```
 
 ## 関連 ADR
 
-ADR-0001〜0011 は採択済み。[採択済み ADR の一覧](adr/README.md#採択済み-adr)を参照する。
+ADR-0001〜0014 は採択済み。[採択済み ADR の一覧](adr/README.md#採択済み-adr)を参照する。
 
 | ADR | 判断 |
 | --- | --- |
@@ -116,22 +117,25 @@ ADR-0001〜0011 は採択済み。[採択済み ADR の一覧](adr/README.md#採
 | [0007](adr/0007-authentication-authorization.md) | 認証・認可・セッション |
 | [0008](adr/0008-testing-code-quality.md) | テスト・静的解析・品質ゲート |
 | [0009](adr/0009-containers-environments.md) | コンテナ・CI・デモ構成 |
-| [0010](adr/0010-project-license.md) | 本体ライセンス候補 |
+| [0010](adr/0010-project-license.md) | 本体の MIT License |
 | [0011](adr/0011-readiness-probe.md) | 準備確認の実行分離と結果共有 |
 | [0012](adr/0012-internal-uuid.md) | 内部IDにUUIDv4を採用 |
 | [0013](adr/0013-auth-operation.md) | 認証の運用値とトランザクション境界 |
 | [0014](adr/0014-authorization.md) | ロール・本人性・対象リソースによる認可 |
 
-## レビューと次工程
+## 過去のレビューと承認記録
 
-- **M1-02 承認済み** — 固定ランタイムとロックファイル、Web・API の最小構成、同一オリジンの疎通、`/healthz`、[最小 OpenAPI 契約](openapi.json)。Linux x86_64 でクリーンインストール、起動、型検査・ビルド、Chrome での疎通を検証した。[レビュー対応記録](m1-02-review-response.md)に検証条件、承認、残課題を記載する。
+- **M1-02 承認済み** — 固定ランタイムとロックファイル、Web・API の最小構成、同一オリジンの疎通、`/healthz`、[OpenAPI 契約](openapi.json)。Linux x86_64 でクリーンインストール、起動、型検査・ビルド、Chrome での疎通を検証した。[レビュー対応記録](m1-02-review-response.md)に検証条件、承認、残課題を記載する。
 - **M1-03 完了** — ローカル Compose で `db` の準備完了後に `migrate` を実行し、API と Web を起動する。内部の `/readyz` は業務用プールと分離した子プロセスで DB とリビジョンを確認する。同一ワーカーの要求でプローブ結果を共有する方式は [ADR-0011](adr/0011-readiness-probe.md) に従う。移行接続は専用の実行・ロック待ち期限を持つ。[DB 開発手順](database-development.md) と[レビュー対応記録](m1-03-review-response.md)を参照する。
-- ログイン制限の値と初回パスワード変更、公開デモでの `/readyz` の取扱い、ユーザー再有効化の契約は関連実装前に承認する。本体ライセンス、デモのホスティング・費用・運用条件は [開発計画](development-plan.md) の判断時期に従う。
 - M1-01 の証跡は Codex による公式資料・公開パッケージメタデータの調査、比較案、文書整備。人間の承認は各 ADR と[開発計画](development-plan.md)に記録した。
 
-- **[M1-04 完了](m1-04-review-response.md#第2回独立レビューと最終承認)** — OpenAPI 正本から Web 型を生成する。CI の `API contract` は FastAPI の正規化出力を正本と、再生成した TypeScript 型を追跡済みの型と照合する。Web と API の単体・実 PostgreSQL・Chromium は [テスト戦略](test-strategy.md) に従う。
+- **[M1-04 完了](m1-04-review-response.md#第3回独立レビューと最終承認)** — OpenAPI 正本から Web 型を生成する。CI の `API contract` は FastAPI の正規化出力を正本と、再生成した TypeScript 型を追跡済みの型と照合する。Web と API の単体・実 PostgreSQL・Chromium は [テスト戦略](test-strategy.md) に従う。
+
+## 現在の実装と保留事項
 
 M1-05 は認証を `app/api/auth.py`、トランザクションと資格情報を `app/auth/` に分ける。永続データはユーザー、セッション、試行制限、監査の4表に保存する。パスワード照合中はDBを保持せず、書き込み時の再認証と試行枠の境界は [ADR-0013](adr/0013-auth-operation.md) に従う。
+
+ログイン制限値と初期管理者の初回変更方針はADR-0013で採択済み。一般ユーザーへの初回変更強制、再設定時の資格情報の受け渡し、再有効化の契約はM3で確認する。デモのホスティング・費用・運用条件と公開時の /readyz の扱いは[開発計画](development-plan.md)に沿って確定する。
 
 ### M1-06 認可の適用手順
 

@@ -1,10 +1,13 @@
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, nullcontext
+from contextvars import ContextVar
 from hashlib import sha256
 from pathlib import Path
 from queue import Queue
-from threading import Barrier
+from threading import Barrier, Event
+from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -25,6 +28,79 @@ ORIGIN = "http://127.0.0.1:5173"
 EMAIL = "integration@example.com"
 OLD = "integration-only password"
 NEW = "integration-only replacement"
+
+
+def lock_stores(conn):
+    conn.execute(
+        text("""LOCK TABLE asset_registry.users, asset_registry.sessions,
+        asset_registry.audit_logs, asset_registry.login_limits IN ACCESS EXCLUSIVE MODE""")
+    )
+    return conn.execute(
+        text("""SELECT 'asset_registry.users'::regclass::oid,
+        'asset_registry.sessions'::regclass::oid, 'asset_registry.audit_logs'::regclass::oid,
+        'asset_registry.login_limits'::regclass::oid""")
+    ).one()
+
+
+@contextmanager
+def owned_auth_data(migrator, password_hash):
+    # One disposable Compose run owns the initially empty stores exclusively.
+    with migrator.begin() as conn:
+        stores = lock_stores(conn)
+        if conn.scalar(
+            text("""SELECT EXISTS(SELECT FROM asset_registry.users)
+            OR EXISTS(SELECT FROM asset_registry.sessions)
+            OR EXISTS(SELECT FROM asset_registry.audit_logs)
+            OR EXISTS(SELECT FROM asset_registry.login_limits WHERE scope <> 'global' OR attempts<>0)
+        """)
+        ):
+            raise RuntimeError("Authentication stores already in use")
+        baseline = (
+            conn.execute(text("SELECT * FROM asset_registry.login_limits WHERE scope='global'"))
+            .mappings()
+            .one()
+        )
+        # Keep the bootstrap insert and audit inside this setup transaction.
+        bootstrap = MagicMock()
+        bootstrap.begin.return_value = nullcontext(conn)
+        if not create_admin(bootstrap, EMAIL, "テスト管理者", password_hash):
+            raise RuntimeError("Administrator creation failed")
+        owner = conn.execute(
+            text("SELECT id FROM asset_registry.users WHERE email=:email"), {"email": EMAIL}
+        ).scalar_one()
+        marker = conn.execute(
+            text("SELECT id FROM asset_registry.audit_logs WHERE target_id=:id"), {"id": owner}
+        ).scalar_one()
+    # Only a committed initialization reaches this cleanup scope.
+    try:
+        yield owner
+    finally:
+        with migrator.begin() as conn:
+            if (
+                lock_stores(conn) != stores
+                or conn.scalars(text("SELECT id FROM asset_registry.users")).all() != [owner]
+                or not conn.scalar(
+                    text(
+                        "SELECT EXISTS(SELECT FROM asset_registry.audit_logs WHERE id=:marker AND target_id=:owner)"
+                    ),
+                    {"marker": marker, "owner": owner},
+                )
+            ):
+                raise RuntimeError("Authentication fixture ownership lost")
+            conn.execute(text("DELETE FROM asset_registry.audit_logs"))
+            conn.execute(
+                text("DELETE FROM asset_registry.sessions WHERE user_id=:id"), {"id": owner}
+            )
+            conn.execute(text("DELETE FROM asset_registry.users WHERE id=:id"), {"id": owner})
+            conn.execute(text("DELETE FROM asset_registry.login_limits WHERE scope <> 'global'"))
+            restored = conn.execute(
+                text("""UPDATE asset_registry.login_limits SET attempts=:attempts,
+                window_start=:window_start, expires_at=:expires_at
+                WHERE scope='global' AND subject_key=:subject_key"""),
+                dict(baseline),
+            )
+            if restored.rowcount != 1:
+                raise RuntimeError("Global limit ownership lost")
 
 
 @pytest.fixture
@@ -56,21 +132,9 @@ def auth_environment(compose, monkeypatch, tmp_path):
         )
     )
     try:
-        if not create_admin(migrator, EMAIL, "テスト管理者", HASH.hash(OLD)):
-            pytest.fail("isolated administrator creation failed")
-        yield app_engine, migrator
+        with owned_auth_data(migrator, HASH.hash(OLD)):
+            yield app_engine, migrator
     finally:
-        # Fixture data stays within the named test database.
-        with migrator.begin() as conn:
-            conn.execute(
-                text(
-                    "TRUNCATE asset_registry.audit_logs, asset_registry.sessions, asset_registry.users"
-                )
-            )
-            conn.execute(text("DELETE FROM asset_registry.login_limits WHERE scope <> 'global'"))
-            conn.execute(
-                text("UPDATE asset_registry.login_limits SET attempts=0 WHERE scope='global'")
-            )
         app_engine.dispose()
         migrator.dispose()
 
@@ -699,16 +763,6 @@ def protected_app(auth_environment):
     """Routes and objects exist only in this disposable test environment."""
     _, migrator = auth_environment
     app = create_app()
-    with migrator.begin() as conn:
-        conn.execute(text("CREATE TABLE asset_registry.test_records (id serial, owner_id uuid)"))
-        conn.execute(
-            text(
-                "GRANT SELECT, INSERT, UPDATE (owner_id) ON asset_registry.test_records TO asset_app"
-            )
-        )
-        conn.execute(
-            text("GRANT USAGE ON SEQUENCE asset_registry.test_records_id_seq TO asset_app")
-        )
 
     @app.patch("/api/v1/probe")
     def write(request: Request, body: Input, fail: bool = False):
@@ -749,11 +803,28 @@ def protected_app(auth_environment):
             authorize(actor, Permission.HISTORY_DETAIL, owner_id=owner)
             return {"id": record_id}
 
+    with migrator.begin() as conn:
+        conn.execute(text("CREATE TABLE asset_registry.test_records (id serial, owner_id uuid)"))
+        conn.execute(
+            text(
+                "GRANT SELECT, INSERT, UPDATE (owner_id) ON asset_registry.test_records TO asset_app"
+            )
+        )
+        conn.execute(
+            text("GRANT USAGE ON SEQUENCE asset_registry.test_records_id_seq TO asset_app")
+        )
+        table_oid = conn.scalar(text("SELECT 'asset_registry.test_records'::regclass::oid"))
     try:
         with TestClient(app, base_url=ORIGIN, client=("127.0.0.1", 10000)) as client:
             yield client, migrator
     finally:
         with migrator.begin() as conn:
+            conn.execute(text("LOCK TABLE asset_registry.test_records IN ACCESS EXCLUSIVE MODE"))
+            if (
+                conn.scalar(text("SELECT 'asset_registry.test_records'::regclass::oid"))
+                != table_oid
+            ):
+                raise RuntimeError("Test table ownership lost")
             conn.execute(text("DROP TABLE asset_registry.test_records"))
 
 
@@ -851,15 +922,40 @@ def test_protected_http_boundary(protected_app, caplog):
     assert client.patch(path, json={}, headers=headers_for(client)).status_code == 200
 
 
-def observe_next(engine):
-    target: Queue[int] = Queue()
+_observer: ContextVar[Queue[int] | None] = ContextVar("lock_observer", default=None)
+
+
+@pytest.fixture(autouse=True)
+def observe_user_locks():
+    from sqlalchemy import Engine
 
     def capture(conn, cursor, statement, *_):
-        if "FOR " in statement and "asset_registry.users" in statement:
+        target = _observer.get()
+        if (
+            target is not None
+            and "FOR " in statement
+            and ("asset_registry.users" in statement or "asset_registry.test_records" in statement)
+        ):
             target.put(conn.connection.driver_connection.info.backend_pid)
 
-    event.listen(engine, "before_cursor_execute", capture)
-    return target
+    event.listen(Engine, "before_cursor_execute", capture)
+    try:
+        yield
+    finally:
+        event.remove(Engine, "before_cursor_execute", capture)
+
+
+def submit_observed(pool, operation, *args, **kwargs):
+    target: Queue[int] = Queue()
+
+    def run():
+        context = _observer.set(target)
+        try:
+            return operation(*args, **kwargs)
+        finally:
+            _observer.reset(context)
+
+    return target, pool.submit(run)
 
 
 def wait_for_blocked_writer(conn, target):
@@ -870,7 +966,7 @@ def wait_for_blocked_writer(conn, target):
     while time.monotonic() < deadline:
         conn.execute(text("SELECT pg_stat_clear_snapshot()"))
         if conn.scalar(text("SELECT pg_backend_pid() = ANY(pg_blocking_pids(:pid))"), {"pid": pid}):
-            return
+            return pid
         time.sleep(0.01)
     pytest.fail("writer never waited on the expected lock")
 
@@ -900,8 +996,9 @@ def test_mutation_wins_before_authorization(protected_app, mutation):
                 conn.execute(
                     text("UPDATE asset_registry.sessions SET revoked_at=clock_timestamp()")
                 )
-            target = observe_next(client.app.state.auth.engine)
-            future = pool.submit(client.patch, "/api/v1/probe", json={}, headers=headers)
+            target, future = submit_observed(
+                pool, client.patch, "/api/v1/probe", json={}, headers=headers
+            )
             wait_for_blocked_writer(conn, target)
         assert future.result(timeout=5).status_code == 401
     with db.connect() as conn:
@@ -923,8 +1020,7 @@ def test_authorized_write_wins_then_all_devices_revoked(protected_app):
     with ThreadPoolExecutor(max_workers=1) as pool:
         with service.authorized_write(token, csrf, Permission.ASSET_EDIT) as (conn, actor):
             assert actor.user_id == user_id
-            target = observe_next(db)
-            future = pool.submit(demote)
+            target, future = submit_observed(pool, demote)
             wait_for_blocked_writer(conn, target)
             conn.execute(
                 text("INSERT INTO asset_registry.test_records(owner_id) VALUES (:id)"),
@@ -981,16 +1077,14 @@ def test_protected_read_order(protected_app, mutation, read_first):
     with ThreadPoolExecutor(max_workers=1) as pool:
         if read_first:
             with service.authorized_read(token, Permission.HISTORY) as (conn, actor):
-                target = observe_next(service.engine if mutation in ("logout", "password") else db)
-                future = pool.submit(writer)
+                target, future = submit_observed(pool, writer)
                 wait_for_blocked_writer(conn, target)
                 assert conn.scalar(text("SELECT count(*) FROM asset_registry.test_records")) == 0
             future.result(timeout=5)
         else:
             with db.begin() as conn:
                 lock_users(conn, {uid})
-                target = observe_next(service.engine)
-                future = pool.submit(read)
+                target, future = submit_observed(pool, read)
                 wait_for_blocked_writer(conn, target)
                 if mutation == "logout":
                     conn.execute(
@@ -1032,79 +1126,190 @@ def test_parallel_readers_and_release(protected_app):
 
 def test_expiry_during_resource_wait(protected_app):
     client, db = protected_app
-    login(client)
+    uid = UUID(login(client).json()["user"]["id"])
     service = client.app.state.auth
-    token = client.cookies[service.config.cookie]
-    key = 314159
+    reached: Queue[int] = Queue()
+    materialized = Event()
 
-    def read():
-        with service.authorized_read(token, Permission.HISTORY) as (conn, actor):
-            conn.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": key})
-            return actor.user_id
-
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        with db.begin() as conn:
-            conn.execute(
-                text(
-                    "UPDATE asset_registry.sessions SET expires_at=clock_timestamp()+interval '1 second'"
-                )
+    @client.app.get("/api/v1/resource")
+    def resource(request: Request):
+        with authorized_read(request, Permission.HISTORY) as (conn, actor):
+            if actor.user_id != uid:
+                raise RuntimeError("Unexpected reader")
+            reached.put(conn.scalar(text("SELECT pg_backend_pid()")))
+            value = conn.scalar(
+                text("SELECT owner_id FROM asset_registry.test_records WHERE id=1 FOR SHARE")
             )
-            conn.execute(text("SELECT pg_advisory_lock(:key)"), {"key": key})
-        with db.begin() as conn:
-            try:
-                future = pool.submit(read)
-                deadline = time.monotonic() + 1.7
-                while not conn.scalar(
-                    text("SELECT clock_timestamp() >= expires_at FROM asset_registry.sessions")
-                ):
-                    if time.monotonic() >= deadline:
-                        pytest.fail("session did not expire")
-                    time.sleep(0.01)
-                assert not future.done()
-            finally:
-                conn.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": key})
-        with pytest.raises(Denied) as rejected:
-            future.result(timeout=5)
-        assert rejected.value.status == 401
+            materialized.set()
+            return {"private": str(value)}
+
+    with db.begin() as conn:
+        conn.execute(
+            text("INSERT INTO asset_registry.test_records(owner_id) VALUES (:id)"), {"id": uid}
+        )
+        conn.execute(
+            text(
+                "UPDATE asset_registry.sessions SET expires_at=clock_timestamp()+interval '1 second'"
+            )
+        )
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with db.begin() as blocker:
+            blocker.execute(
+                text("SELECT id FROM asset_registry.test_records WHERE id=1 FOR UPDATE")
+            )
+            future = pool.submit(client.get, "/api/v1/resource")
+            pid = reached.get(timeout=1.5)
+
+            def state():
+                return blocker.execute(
+                    text("""SELECT clock_timestamp()<expires_at,
+                    pg_backend_pid()=ANY(pg_blocking_pids(:pid)) FROM asset_registry.sessions"""),
+                    {"pid": pid},
+                ).one()
+
+            deadline = time.monotonic() + 1.8
+            while True:
+                valid, waiting = state()
+                if not valid or time.monotonic() > deadline:
+                    pytest.fail("No lock wait with a valid session")
+                if waiting:
+                    break
+                time.sleep(0.01)
+            while True:
+                valid, waiting = state()
+                if not waiting or time.monotonic() > deadline:
+                    pytest.fail("Reader left the lock before expiry")
+                if not valid:
+                    break
+                time.sleep(0.01)
+            assert not future.done() and not materialized.is_set()
+        response = future.result(timeout=5)
+        assert materialized.is_set()
+        assert response.status_code == 401 and response.json()["code"] == "UNAUTHENTICATED"
+        assert "private" not in response.text and str(uid) not in response.text
     assert service.engine.pool.checkedout() == 0
+    with db.begin() as conn:
+        conn.execute(text("SELECT id FROM asset_registry.users FOR UPDATE NOWAIT"))
+        conn.execute(text("SELECT id FROM asset_registry.test_records FOR UPDATE NOWAIT"))
 
 
-def test_late_backend_and_unrelated_waiter(protected_app):
+@pytest.mark.parametrize("reuse", [False, True])
+def test_late_backend_and_unrelated_waiter(protected_app, reuse):
     client, db = protected_app
     uid = UUID(login(client).json()["user"]["id"])
     engine = client.app.state.auth.engine
+    engine.dispose()
+    ready = Event()
+    proceed = Event()
 
     def writer():
         with engine.begin() as conn:
+            ready.set()
+            if not proceed.wait(3):
+                raise RuntimeError("Writer synchronization failed")
             lock_users(conn, {uid})
 
-    other = uuid4()
-    with db.begin() as conn:
-        conn.execute(
-            text("""
-            INSERT INTO asset_registry.users(id,email,display_name,role,password_hash,is_active,created_at,updated_at)
-            SELECT :id,'isolated@example.com',display_name,'MEMBER',password_hash,true,now(),now()
-            FROM asset_registry.users WHERE id=:uid
-        """),
-            {"id": other, "uid": uid},
-        )
+    def unrelated():
+        with engine.begin() as conn:
+            conn.execute(text("SELECT id FROM asset_registry.test_records FOR SHARE"))
+
     with ThreadPoolExecutor(max_workers=2) as pool:
         with db.begin() as blocker:
-            lock_users(blocker, {uid, other})
-            unrelated = observe_next(db)
-            first = pool.submit(competing_lock, db, other)
-            wait_for_blocked_writer(blocker, unrelated)
-            # Freeze the original statistics snapshot before the second backend exists.
+            lock_users(blocker, {uid})
+            blocker.execute(text("LOCK TABLE asset_registry.test_records IN ACCESS EXCLUSIVE MODE"))
             blocker.execute(text("SELECT pid FROM pg_stat_activity")).all()
-            engine.dispose()
-            target = observe_next(engine)
-            second = pool.submit(writer)
-            wait_for_blocked_writer(blocker, target)
+            if reuse:
+                with engine.connect() as conn:
+                    cached = conn.scalar(text("SELECT pg_backend_pid()"))
+                target, second = submit_observed(pool, writer)
+                assert ready.wait(2)
+            other, first = submit_observed(pool, unrelated)
+            other_pid = wait_for_blocked_writer(blocker, other)
+            if not reuse:
+                target, second = submit_observed(pool, writer)
+                assert ready.wait(2)
+            assert target.empty()
+            proceed.set()
+            pid = wait_for_blocked_writer(blocker, target)
+            assert pid != other_pid
+            if reuse:
+                assert pid == cached
             assert not second.done()
         first.result(timeout=5)
         second.result(timeout=5)
 
 
-def competing_lock(engine, uid):
-    with engine.begin() as conn:
-        lock_users(conn, {uid})
+@pytest.mark.parametrize(
+    "phase", ["before", "during", "existing", "body", "cleanup", "lost", "normal"]
+)
+def test_owned_lifecycle(compose, phase, monkeypatch):
+    from tests.integration.test_postgres import engine
+
+    db = engine("migration")
+    # All cases, including the intentional cleanup failure, run inside an outer rollback.
+    try:
+        with db.connect() as conn:
+            outer = conn.begin()
+
+            @contextmanager
+            def transaction():
+                with conn.begin_nested():
+                    yield conn
+
+            fixture_db = MagicMock()
+            fixture_db.begin.side_effect = transaction
+            entered = False
+
+            def fail():
+                raise RuntimeError("injected " + phase)
+
+            if phase == "before":
+                fixture_db.begin.side_effect = fail
+            if phase == "during":
+                monkeypatch.setattr("app.cli.bootstrap_admin.audit", lambda *args, **kwargs: fail())
+            if phase == "existing":
+                if not create_admin(fixture_db, "existing@example.com", "既存", "fixture"):
+                    pytest.fail("cannot seed existing data")
+
+            def snapshot():
+                return [
+                    conn.execute(
+                        text("SELECT * FROM asset_registry." + table + " ORDER BY 1")
+                    ).all()
+                    for table in ("users", "audit_logs", "sessions", "login_limits")
+                ]
+
+            baseline = snapshot()
+            if phase == "cleanup":
+
+                def inject(conn, cursor, statement, *args):
+                    if statement.startswith("DELETE FROM asset_registry.sessions"):
+                        fail()
+
+                event.listen(conn, "before_cursor_execute", inject)
+            try:
+                with owned_auth_data(fixture_db, "fixture"):
+                    entered = True
+                    if phase == "body":
+                        fail()
+                    if phase == "lost":
+                        conn.execute(text("UPDATE asset_registry.audit_logs SET target_id=NULL"))
+                    after_setup = snapshot()
+            except RuntimeError as exc:
+                expected = {
+                    "existing": "Authentication stores already in use",
+                    "lost": "Authentication fixture ownership lost",
+                }.get(phase, "injected " + phase)
+                if str(exc) != expected or phase == "normal":
+                    raise
+            else:
+                if phase != "normal":
+                    pytest.fail("expected lifecycle failure")
+            if entered != (phase in {"normal", "body", "cleanup", "lost"}):
+                pytest.fail("unexpected initialization state")
+            expected_data = after_setup if phase in {"cleanup", "lost"} else baseline
+            if snapshot() != expected_data:
+                pytest.fail("fixture altered unowned data or committed partial cleanup")
+            outer.rollback()
+    finally:
+        db.dispose()
