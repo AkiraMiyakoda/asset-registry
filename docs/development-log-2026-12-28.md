@@ -6,4 +6,12 @@
 
 [全4回の独立レビュー](reviews/m1-06-summary.md)を通じて読み取り時の失効保証、試験データの保護、ロック待ちと期限切れの観測、文書の参照を改善した。管理者は未実施の追加検証5種類を区別した上で、[M1-06 の完了とマージを承認](m1-06-verification.md#人間による最終承認)した。
 
-Codex による承認後の変更は完了記録と関連文書に限定する。日英 README は [別の PR #10](https://github.com/AkiraMiyakoda/asset-registry/pull/10) で扱う。M1-07 は未着手で、別途指示を待つ。
+M1-06 の承認後の変更は完了記録と関連文書に限定した。日英 README は [別の PR #10](https://github.com/AkiraMiyakoda/asset-registry/pull/10) で更新した。
+
+## M1-07 認証・認可の総合検証
+
+[Issue #11](https://github.com/AkiraMiyakoda/asset-registry/issues/11)・[PR #12](https://github.com/AkiraMiyakoda/asset-registry/pull/12)。計画承認後、Codex で要求と既存試験を対応付け、変更拒否時の状態保持、端末別の失効、MEMBER の操作、絶対期限、CSRF と入力境界の検証を補完した。
+
+管理者は `77527b1` の[第1回独立レビュー](reviews/m1-07-summary.md)と必須 CI 7件の成功を確認し、[完了とマージを承認](m1-07-verification.md#人間による最終承認)した。必須修正は0件で、第2回レビューは不要と判断した。M107-01（Low）は Accepted。セッション作成時刻とログイン直前・直後の DB 時刻の照合は未実施で、将来のテスト保守時に追加を検討する。
+
+承認後の変更は文書に限定し、M106-05 の受容済み制約を維持した。M1-08 は未着手で、別途指示を待つ。

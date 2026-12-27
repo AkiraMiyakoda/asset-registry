@@ -4,11 +4,11 @@
 
 Asset Registry is a portfolio project for building a web app and REST API to track equipment, loans, and returns at a fictional small company. It demonstrates AI-assisted software development from requirements and design through testing, review, release, and operations. A human maintainer owns the final decisions.
 
-The human maintainer approved completion of **M1-05 (user model and authentication foundation)** on December 24, 2026, after four independent reviews. [Verification and final approval](docs/m1-05-verification.md#人間による最終承認)
+On December 28, 2026, the maintainer approved completion of **M1-07 (authentication and authorization testing)** after the first independent review. [Verification and final approval](docs/m1-07-verification.md#人間による最終承認)
 
 The Japanese web UI shows API connectivity. With authentication enabled, users can sign in, view their email address and session expiry, change their own password, and sign out. The API returns the current user's profile and records authentication events in the audit log. An interactive CLI creates the initial administrator.
 
-M1-06 will add business API authorization based on role, whether the caller is acting on their own behalf, and the specific resource. M1-07 will test authentication and authorization together. Asset and loan management and the public demo are planned for later milestones. Production HTTPS termination and Safari on physical iOS devices remain unverified.
+The [M1-06 authorization layer](docs/m1-06-verification.md#人間による最終承認) checks the caller’s role, identity, and the target resource. M1-07 tested authentication and authorization with PostgreSQL and verified that both ADMIN and MEMBER users could sign in, change their own passwords, and sign in again in Chromium. Asset and loan management and the public demo are planned for later milestones. Production HTTPS termination and Safari on physical iOS devices remain unverified.
 
 The web app uses TypeScript, React, and Vite. The API uses Python and FastAPI. The approved design uses PostgreSQL for storage and Docker Compose for the full local environment.
 
@@ -143,4 +143,8 @@ The Docker test script creates and cleans up isolated projects. Run `./scripts/t
 
 The [M1-06 authorization work](https://github.com/AkiraMiyakoda/asset-registry/pull/9) passed the standard regression suite and [all seven required CI checks](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52148617511). Safety restrictions in the AI development tool prevented us from running five additional fault-injection tests. Whether the session expiry test would detect errors under those five conditions remains unverified.
 
-The project maintainer documented this gap and decided to prioritize completing the portfolio as a whole. The existing quality standards and required CI checks remain in place. Final approval of M1-06 is a separate decision for the human maintainer.
+The maintainer prioritized completing the portfolio as a whole while retaining the existing quality standards and required CI checks. The verification gap accepted at [M1-06 final approval](docs/m1-06-verification.md#人間による最終承認) remains in M1-07.
+
+## Scope of M1-07 verification
+
+The tests confirmed that the recorded expiry time is 12 hours after session creation and that reading the current user’s profile does not extend the expiry. They did not wait 12 hours or check whether the creation time fell between database timestamps taken immediately before and after login. The maintainer accepted the latter gap as [M107-01 (Low)](docs/reviews/m1-07-summary.md). Its status is Accepted. The test improvement remains unimplemented.
