@@ -1,6 +1,6 @@
 # Asset Registry アーキテクチャ
 
-**状態 ADR-0001〜0011 採択済み、M1-04 完了**。根拠は承認済みの[仕様書 v0.1.0](specification.md)。図は全体設計を示す。Compose による起動と DB 管理は [DB 開発手順](database-development.md) を参照する。
+**状態 ADR-0001〜0014 採択済み、M1-06 まで完了（2026-12-28 人間承認）**。根拠は承認済みの[仕様書 v0.1.0](specification.md)。図は全体設計を示す。現在の公開契約は認証とヘルスチェックで、資産・貸出・ユーザー管理・監査閲覧・CSVの業務APIと画面はM2以降に実装する。Compose による起動と DB 管理は [DB 開発手順](database-development.md) を参照する。
 
 ## システム構成
 
@@ -26,7 +26,7 @@ flowchart LR
 | Web | 日本語 UI、入力補助、画面状態、権限別表示。型付きクライアントを通して API を呼び出す |
 | API の HTTP 層 | 入力・出力の検証、セッション・CSRF の検証、エラー変換、request_id の付与。ユースケースを呼ぶ |
 | ユースケース | 現在ロール・本人性・対象の判断、状態遷移、トランザクション管理、監査の記録。永続化モジュールを利用する |
-| 永続化 | クエリ、ORM モデル、制約、ロック。同期 SQLAlchemy Session を通じ PostgreSQL に接続する |
+| 永続化 | クエリ、ORM モデル、制約、ロック。同期 SQLAlchemy 接続 を通じ PostgreSQL に接続する |
 | 移行 | Alembic でスキーマを管理する。実行環境の依存順序は [ADR-0009](adr/0009-containers-environments.md) で扱う |
 
 エラー形式とステータスは仕様第7節に従い、共通ハンドラーが API 応答を組み立てる。HTTP ステータス、処理時間と request_id を記録し、機密値の扱いは[セキュリティ方針](../SECURITY.md)に従う。Web は契約から生成した型を使って通信し、[ADR-0006](adr/0006-api-contract.md) の CI 照合で変更を検出する。
@@ -75,6 +75,7 @@ asset-registry/
 │   ├── web/
 │   │   ├── package.json
 │   │   ├── package-lock.json
+│   │   ├── e2e/                    # Chromium 試験
 │   │   └── src/
 │   │       ├── app/                 # ルーティングと画面構成
 │   │       ├── features/            # 認証・資産・貸出などの画面とテスト
@@ -97,13 +98,13 @@ asset-registry/
 │   ├── architecture.md
 │   ├── openapi.json
 │   └── adr/
-├── tests/e2e/
+├── tests/                         # 隔離試験用 Compose 設定
 └── infra/
 ```
 
 ## 関連 ADR
 
-ADR-0001〜0011 は採択済み。[採択済み ADR の一覧](adr/README.md#採択済み-adr)を参照する。
+ADR-0001〜0014 は採択済み。[採択済み ADR の一覧](adr/README.md#採択済み-adr)を参照する。
 
 | ADR | 判断 |
 | --- | --- |
@@ -116,15 +117,35 @@ ADR-0001〜0011 は採択済み。[採択済み ADR の一覧](adr/README.md#採
 | [0007](adr/0007-authentication-authorization.md) | 認証・認可・セッション |
 | [0008](adr/0008-testing-code-quality.md) | テスト・静的解析・品質ゲート |
 | [0009](adr/0009-containers-environments.md) | コンテナ・CI・デモ構成 |
-| [0010](adr/0010-project-license.md) | 本体ライセンス候補 |
+| [0010](adr/0010-project-license.md) | 本体の MIT License |
+| [0011](adr/0011-readiness-probe.md) | 準備確認の実行分離と結果共有 |
+| [0012](adr/0012-internal-uuid.md) | 内部IDにUUIDv4を採用 |
+| [0013](adr/0013-auth-operation.md) | 認証の運用値とトランザクション境界 |
+| [0014](adr/0014-authorization.md) | ロール・本人性・対象リソースによる認可 |
 
-## レビューと次工程
+## 過去のレビューと承認記録
 
-- **M1-02 承認済み** — 固定ランタイムとロックファイル、Web・API の最小構成、同一オリジンの疎通、`/healthz`、[最小 OpenAPI 契約](openapi.json)。Linux x86_64 でクリーンインストール、起動、型検査・ビルド、Chrome での疎通を検証した。[レビュー対応記録](m1-02-review-response.md)に検証条件、承認、残課題を記載する。
+- **M1-02 承認済み** — 固定ランタイムとロックファイル、Web・API の最小構成、同一オリジンの疎通、`/healthz`、[OpenAPI 契約](openapi.json)。Linux x86_64 でクリーンインストール、起動、型検査・ビルド、Chrome での疎通を検証した。[レビュー対応記録](m1-02-review-response.md)に検証条件、承認、残課題を記載する。
 - **M1-03 完了** — ローカル Compose で `db` の準備完了後に `migrate` を実行し、API と Web を起動する。内部の `/readyz` は業務用プールと分離した子プロセスで DB とリビジョンを確認する。同一ワーカーの要求でプローブ結果を共有する方式は [ADR-0011](adr/0011-readiness-probe.md) に従う。移行接続は専用の実行・ロック待ち期限を持つ。[DB 開発手順](database-development.md) と[レビュー対応記録](m1-03-review-response.md)を参照する。
-- ログイン制限の値と初回パスワード変更、公開デモでの `/readyz` の取扱い、ユーザー再有効化の契約は関連実装前に承認する。本体ライセンス、デモのホスティング・費用・運用条件は [開発計画](development-plan.md) の判断時期に従う。
 - M1-01 の証跡は Codex による公式資料・公開パッケージメタデータの調査、比較案、文書整備。人間の承認は各 ADR と[開発計画](development-plan.md)に記録した。
 
 - **[M1-04 完了](m1-04-review-response.md#第2回独立レビューと最終承認)** — OpenAPI 正本から Web 型を生成する。CI の `API contract` は FastAPI の正規化出力を正本と、再生成した TypeScript 型を追跡済みの型と照合する。Web と API の単体・実 PostgreSQL・Chromium は [テスト戦略](test-strategy.md) に従う。
 
+## 現在の実装と保留事項
+
 M1-05 は認証を `app/api/auth.py`、トランザクションと資格情報を `app/auth/` に分ける。永続データはユーザー、セッション、試行制限、監査の4表に保存する。パスワード照合中はDBを保持せず、書き込み時の再認証と試行枠の境界は [ADR-0013](adr/0013-auth-operation.md) に従う。
+
+ログイン制限値と初期管理者の初回変更方針はADR-0013で採択済み。一般ユーザーへの初回変更強制、再設定時の資格情報の受け渡し、再有効化の契約はM3で確認する。デモのホスティング・費用・運用条件と公開時の /readyz の扱いは[開発計画](development-plan.md)に沿って確定する。
+
+### M1-06 認可の適用手順
+
+[認可基盤の最終承認](m1-06-verification.md#人間による最終承認)は共通の権限判定と既存の本人パスワード変更への適用を対象とする。業務 API ごとの認可と応答項目の制御は各機能の実装時に検証する。
+
+[ADR-0014](adr/0014-authorization.md) の対象は保護API。共通HTTP境界とJSON検証だけでは認可されない。認証APIは既存の個別要件を保つ。新しい業務ルートでは次を満たす。
+
+- 保護読み取りは `app/api/common.py` の `authorized_read(request, permission)` 内で実行する。本人行を FOR SHARE で保護して再認証し、同じ接続で対象・本人条件・応答を確定する。履歴は history_owner の条件を件数・明細で共有し、一つのSQL文で同じスナップショットを参照する。個別履歴は対象の借主で判定し、応答項目は許可リストに絞る。
+- 失効・降格・無効化の確定が先なら旧権限を拒否する。読み取りが先なら応答確定まで変更が待つ。終了時の期限再検証を通った応答は後続の失効で取り消さない。結果をメモリーに確定し、接続解放後に送信する。遅延クエリや本人情報だけの持ち出しを避ける。
+- 単一ユーザーの書き込みは `authorized_write` でOriginを確認し、サービスが開くトランザクション内で再認証・CSRF・権限を確認する。対象の所有者は `owner_under_lock` で同じ接続から取得する。所有者取得後も期限等を再確認する。許可後の更新と監査は渡された接続を使い、失敗時は例外を外まで伝播させる。
+- 複数ユーザーの更新は単一ユーザー用の処理を先に呼ばず、ADR-0014の順序で `lock_users` を使ってから `require(write=True)` と認可を行う。ロール変更は全端末の失効を伴う。
+- バージョン付きJSON書き込みの上限は認証で8192バイト、業務用は別設定（初期値8192バイト）。実際の業務契約とCSVの形式・制限は各機能の実装前に確定する。
+- Webは生成型の `Identity.user.role` を表示制御に使う。認証情報を本人や権限の証明としてクライアントから申告させない。業務画面は後続工程で扱う。

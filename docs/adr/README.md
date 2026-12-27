@@ -23,3 +23,4 @@
 - [ADR-0011 準備確認の実行分離と結果共有](0011-readiness-probe.md)
 - [ADR-0012 内部IDにUUIDv4を採用](0012-internal-uuid.md)
 - [ADR-0013 認証の運用値とトランザクション境界](0013-auth-operation.md)
+- [ADR-0014 ロール・本人性・対象リソースによる認可](0014-authorization.md)

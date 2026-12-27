@@ -1,12 +1,23 @@
 import logging
 import math
 import secrets
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import timedelta
 from uuid import UUID, uuid4
 
 from pwdlib.exceptions import UnknownHashError
 from sqlalchemy import Connection, Engine, func, insert, text
 
+from app.auth.authorization import (
+    Permission,
+    Principal,
+    Scope,
+    authorize,
+    principal_from,
+    scope_for,
+)
+from app.auth.errors import Denied as Denied
 from app.auth.security import HASH, AuthSettings, HashSlots, digest, keyed
 from app.auth.tables import audit_logs
 
@@ -14,11 +25,22 @@ GLOBAL_KEY = bytes(32)
 MAX_LIMIT_ROWS = 20_000
 
 
-class Denied(Exception):
-    def __init__(self, status: int, code: str, *, retry: int | None = None):
-        self.status = status
-        self.code = code
-        self.retry = retry
+def invalidate_sessions(conn: Connection, user_id: UUID) -> None:
+    """Call inside the transaction changing role, credentials or active status."""
+    conn.execute(
+        text("""
+        UPDATE asset_registry.users SET auth_version=auth_version+1,
+        updated_at=clock_timestamp() WHERE id=:id
+    """),
+        {"id": user_id},
+    )
+    conn.execute(
+        text("""
+        UPDATE asset_registry.sessions SET revoked_at=clock_timestamp()
+        WHERE user_id=:id AND revoked_at IS NULL
+    """),
+        {"id": user_id},
+    )
 
 
 def now(connection: Connection):
@@ -165,16 +187,17 @@ class AuthService:
         if retry:
             raise Denied(429, "RATE_LIMITED", retry=retry)
 
-    def _find_session(self, conn: Connection, token: str | None, *, lock=False):
+    def _find_session(self, conn: Connection, token: str | None, *, lock=False, shared=False):
         if token is None:
             return None
         # Lock the user first. Validate again after waiting for an earlier mutation.
         params = {"digest": digest(token)}
-        if lock:
+        if lock or shared:
+            mode = "UPDATE" if lock else "SHARE"
             conn.execute(
-                text("""
+                text(f"""
                 SELECT u.id FROM asset_registry.sessions s JOIN asset_registry.users u ON u.id=s.user_id
-                WHERE s.token_digest=:digest FOR UPDATE OF u
+                WHERE s.token_digest=:digest FOR {mode} OF u
             """),
                 params,
             ).one_or_none()
@@ -204,6 +227,43 @@ class AuthService:
             if csrf is None or not csrf.isascii() or not hmac.compare_digest(expected, csrf):
                 raise Denied(403, "CSRF_INVALID")
         return user
+
+    @contextmanager
+    def authorized_read(
+        self, token: str | None, permission: Permission
+    ) -> Iterator[tuple[Connection, Principal]]:
+        """Materialize the response under a shared user lock, then check expiry before release."""
+        with self.engine.begin() as conn:
+            row = self._find_session(conn, token, shared=True)
+            actor = principal_from(row)
+            if scope_for(actor, permission) is Scope.DENY:
+                raise Denied(403, "FORBIDDEN")
+            yield conn, actor
+            current = self.require(conn, token)
+            if principal_from(current) != actor or current["session_id"] != row["session_id"]:
+                raise Denied(401, "UNAUTHENTICATED")
+
+    @contextmanager
+    def authorized_write(
+        self,
+        token: str | None,
+        csrf: str | None,
+        permission: Permission,
+        *,
+        owner_under_lock: Callable[[Connection], UUID] | None = None,
+    ) -> Iterator[tuple[Connection, Principal]]:
+        """Authenticate, authorize and mutate in one single-user transaction."""
+        with self.engine.begin() as conn:
+            actor = principal_from(self.require(conn, token, csrf, write=True))
+            if scope_for(actor, permission) is Scope.DENY:
+                raise Denied(403, "FORBIDDEN")
+            owner = None
+            if owner_under_lock is not None:
+                owner = owner_under_lock(conn)
+                # Time can pass while the target row is locked.
+                actor = principal_from(self.require(conn, token, csrf, write=True))
+            authorize(actor, permission, owner_id=owner)
+            yield conn, actor
 
     def login(self, email: str, password: str, peer: bytes, request_id: UUID, token: str | None):
         with self.engine.connect() as conn:
@@ -320,23 +380,18 @@ class AuthService:
                 for field in ("id", "auth_version", "password_hash", "session_id")
             ):
                 raise Denied(401, "UNAUTHENTICATED")
+            actor = principal_from(user)
+            authorize(actor, Permission.PASSWORD_CHANGE, owner_id=user["id"])
             if error:
                 audit(conn, "password_change_failed", request_id, user["id"], user["id"])
             else:
                 conn.execute(
                     text("""
-                    UPDATE asset_registry.users SET password_hash=:hash, auth_version=auth_version+1,
-                      updated_at=clock_timestamp() WHERE id=:id
+                    UPDATE asset_registry.users SET password_hash=:hash WHERE id=:id
                 """),
                     {"hash": new_hash, "id": user["id"]},
                 )
-                conn.execute(
-                    text("""
-                    UPDATE asset_registry.sessions SET revoked_at=clock_timestamp()
-                    WHERE user_id=:id AND revoked_at IS NULL
-                """),
-                    {"id": user["id"]},
-                )
+                invalidate_sessions(conn, actor.user_id)
                 audit(conn, "password_changed", request_id, user["id"], user["id"])
         if error:
             raise Denied(422, error)
