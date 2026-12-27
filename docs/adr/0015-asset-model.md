@@ -1,0 +1,48 @@
+# ADR-0015 資産の識別・保存・編集競合
+
+- 状態　提案中（設計方針は承認済み、補足設計を含む文書は独立レビュー待ち）
+- 根拠　[仕様 v0.1.0](../specification.md) 第3・5・8節、D-05、FR-004〜006、NFR-004、AC-03
+- 関連　[Issue #15](https://github.com/AkiraMiyakoda/asset-registry/issues/15)、[ADR-0004](0004-database-persistence.md)、[ADR-0012](0012-internal-uuid.md)、[ADR-0016](0016-asset-api-audit.md)
+
+## 背景と選択肢
+
+管理番号は表示・検索と将来の CSV 登録で共有する。管理番号を参照キーにすると入力規則が貸出モデルに波及するため、内部参照は既存の UUIDv4 を継続する。重複の事前照会だけでは並行登録を防げない。正規化済みの値に DB 一意制約を設ける。状態は PostgreSQL ENUM も比較し、既存テーブルと同じ手順で制約を移行・検査できる text と CHECK を選ぶ。
+
+## 保存と権限
+
+M2-02 で `0002_auth` に続く `0003_assets` を追加する。SQLAlchemy Core の `Table` を既存の `Base.metadata` に登録し、Alembic 環境から認証・資産両方の定義を読み込む。過去のリビジョンを編集しない。
+
+| asset_registry.assets | PostgreSQL | NULL | DB 側の保証 |
+| --- | --- | --- | --- |
+| id | uuid | 不可 | 主キー。Python が UUIDv4 を発行 |
+| asset_code | varchar(40) COLLATE "C" | 不可 | `assets_asset_code_unique` と `^[A-Z0-9_-]{1,40}$` の CHECK |
+| name / category | varchar(120) / varchar(80) | 不可 | それぞれ `btrim(列) <> ''` |
+| manufacturer / model / serial_number | 各 varchar(120) | 可 | シリアル番号の重複可 |
+| notes | varchar(2000) | 可 | 改行可 |
+| status | text | 不可 | 既定 AVAILABLE。AVAILABLE、ON_LOAN、MAINTENANCE、RETIRED のみ |
+| version | bigint | 不可 | 既定1。下記の範囲を CHECK |
+| created_at / updated_at | 各 timestamptz | 不可 | 作成時は同じ文の `statement_timestamp()`、変更時は updated_at のみ DB 時刻で更新 |
+
+アプリは [入力規則](../m2-01-design.md#入力規則)を保存前に適用する。DB は正規形の管理番号、型・長さ・必須・状態・版の範囲を保護する。通常の btrim は半角空白を対象とし、Unicode 空白の判定・任意欄の NULL 化・版の増分・監査との対応はアプリの責務。DB の uuid 型だけでは発行方式を保証しない。
+
+`asset_migrator` が移行を行い、`asset_app` には SELECT、INSERT（id、asset_code、編集可能な6列）、UPDATE（編集可能な6列、version、updated_at）のみを付与する。広い表単位の書き込み権限を併用しない。新規状態は DB 既定値。管理番号の更新、状態の直接指定・変更、DELETE、TRUNCATE は許可しない。除籍済みも行を保持して再利用を防ぐ。管理ロールでの物理削除は運用対象外。
+
+主キーと一意索引を使い、カテゴリ一致には `(category, asset_code, id)` を設ける。`(status, asset_code, id)` は4状態の偏りを含む実測で効果がある場合のみ採用する。先頭にワイルドカードを含む検索の高速化をこれらの索引に期待しない。
+
+## version の補足設計
+
+JSON 整数を採用する。PostgreSQL bigint の正側上限は 2^63−1、Python int は任意精度だが、TypeScript の number と往復できる安全整数に合わせ、**1〜9,007,199,254,740,991（2^53−1）** を共通範囲とする。文字列化はより大きな値に対応できるが、既存の正整数要件と生成型の一貫性を優先する。
+
+- DB CHECK、OpenAPI integer の minimum・maximum、API の厳格な整数検証、Web の Number.isSafeInteger と正数確認を併用。真偽値、文字列、小数、範囲外は422。Web は応答の不正な版を丸めて再送しない。
+- ADMIN は全4状態で基本情報を訂正できる。資産行を保護し、現行版との不一致は変更内容によらず409。版一致かつ正規化後に差がなければ上限でも200、書き込み・監査なし。
+- 実変更は `WHERE id = :id AND version = :expected` で更新し、版を1増やす。上限到達済みなら加算前に409 `ASSET_VERSION_LIMIT`。巻き戻し・循環・自動再試行をせず、以後の更新には別途契約・移行判断が必要。M3 の状態変更でも同じ版を進める。
+
+## 影響と検証
+
+空 DB と既存認証データのある DB の両方で upgrade、head・準備確認、列権限と既存データ保持を検証する。監査制約の移行は ADR-0016 と一体で行う。downgrade は書き込みを止め、同一移行トランザクションで対象表を保護し、資産行または資産監査があれば拒否。空の場合のみ旧監査制約に戻し資産表を除去する。データがある場合は前方修正または承認済み復元を選ぶ。
+
+M3 の loans.asset_id は assets.id を参照し、有効貸出は資産ごとの部分一意索引で保護する。M4 の新規一括登録も同じ入力規則・一意制約を使う。[試験計画](../test-strategy.md#m2-資産管理の検証計画)で競合と境界を確認する。
+
+## 承認記録
+
+2026-12-28、管理者が D-M2-01〜05、全状態での基本情報訂正と文書整備を承認。数値の上限と到達時の応答は今回具体化したレビュー対象。M2-01 の最終承認と M2-02 着手は別途。

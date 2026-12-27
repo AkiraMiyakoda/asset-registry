@@ -25,3 +25,11 @@ Codex で [M1 の証跡と再現結果](m1-08-verification.md)を整理し、日
 ### M1 の完了承認
 
 [PR #14](https://github.com/AkiraMiyakoda/asset-registry/pull/14) の [第1回独立レビュー](reviews/m1-08-summary.md)は Low 1件、必須修正0件。管理者は [M1-08 と M1 全体の完了](m1-08-verification.md#人間による最終承認)を承認し、第2回レビューは不要と判断した。Codex は任意改善 M108-01 を日英 README に反映し、稼働中の正常応答と API 停止後の再読み込みを順に確認した。修正後の独立再確認は行っていない。PR のマージには管理者の最終差分確認を要する。
+
+## M2-01 資産管理の設計
+
+[Issue #15](https://github.com/AkiraMiyakoda/asset-registry/issues/15)。M1 完了の `83d0287` を基準に、管理者が D-M2-01〜12、全状態での ADMIN による基本情報訂正、自由入力を複製しない監査、待機後と確定直前の再確認を承認した。
+
+Codex で既存の認可・監査制約と試験を照合し、[保存と競合](adr/0015-asset-model.md)、[API と監査](adr/0016-asset-api-audit.md)、[契約案・画面と要件対応](m2-01-design.md)、[検証計画](test-strategy.md#m2-資産管理の検証計画)を整理した。文書の相対参照を静的に確認。数値上限の応答、既存監査行との整合、試験の所有判定、画面復帰時の状態破棄を独立設計レビューに引き継ぐ。
+
+製品・テスト・DB・正式 OpenAPI・依存・CI は変更していない。移行と業務試験は未実施。文書 PR の必須 CI は既存機能の回帰確認として扱う。M2-01 の最終承認と M2-02 の開始判断は別途。
