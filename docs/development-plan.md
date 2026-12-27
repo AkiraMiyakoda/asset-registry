@@ -34,6 +34,17 @@
 | M1-06 ロールベースのアクセス制御 | 完了（2026-12-28 人間承認） | [Issue #8](https://github.com/AkiraMiyakoda/asset-registry/issues/8)・[ADR-0014](adr/0014-authorization.md)・[検証と最終承認](m1-06-verification.md#人間による最終承認)・[開発記録](development-log-2026-12-28.md)。業務別の受入は各機能で行う。 |
 | M1-07 認証・認可の統合検証と E2E | 完了（2026-12-28 人間承認） | [Issue #11](https://github.com/AkiraMiyakoda/asset-registry/issues/11)・[検証と最終承認](m1-07-verification.md#人間による最終承認)・[開発記録](development-log-2026-12-28.md)。M107-01 は Accepted（改善未実施）。業務別の受入は各機能で行う。 |
 
+### M2 資産管理・検索・ダッシュボード
+
+下表の M2-1 を M2-01〜03、M2-2 を M2-04 に分ける。各工程で Issue、作業ブランチ、main 向けドラフト PR を用意し、CI・独立レビュー・人間の承認を経る。
+
+| 工程 | 状態・依存 | 成果と判定 |
+| --- | --- | --- |
+| M2-01 設計 | [Issue #15](https://github.com/AkiraMiyakoda/asset-registry/issues/15)。完了（[2026-12-28 人間承認](m2-01-design.md#人間による最終承認)） | [要件対応・契約案](m2-01-design.md)、ADR-0015・0016、[検証計画](test-strategy.md#m2-資産管理の検証計画)。D-05 の資産部分を確定。CSV 詳細は M4 |
+| M2-02 DB・資産 API・監査 | 未着手。管理者の別途指示待ち | 移行、権限、競合、検索、訂正と監査の原子性、待機後・確定前の再認証、Identity の session_epoch、版・Unicode 境界、OpenAPI・生成型・モック、日英 README とホスト・Docker のログ抑止を確認 |
+| M2-03 資産画面 | 未着手。M2-02 後 | 両ロールで一覧・詳細、ADMIN の登録・編集、エラー・競合、版・共有入力境界、session_epoch による履歴復元、複数タブ・BFCache・本人切替時の遅着応答破棄を確認 |
+| M2-04 概況・総合検証 | 未着手。M2-03 後 | 集計 API・画面と一覧を照合し、後続への引継ぎを含め M2 全体をレビュー |
+
 ### 登録候補一覧
 
 | 候補 | 目的 | 要求・受入基準 | 依存 | 実施内容 | 完了条件 |

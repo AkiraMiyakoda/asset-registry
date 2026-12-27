@@ -24,3 +24,5 @@
 - [ADR-0012 内部IDにUUIDv4を採用](0012-internal-uuid.md)
 - [ADR-0013 認証の運用値とトランザクション境界](0013-auth-operation.md)
 - [ADR-0014 ロール・本人性・対象リソースによる認可](0014-authorization.md)
+- [ADR-0015 資産の識別・保存・編集競合](0015-asset-model.md)
+- [ADR-0016 資産 API の一貫性・権限と業務監査](0016-asset-api-audit.md)
