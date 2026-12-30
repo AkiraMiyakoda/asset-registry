@@ -143,22 +143,43 @@ export function parseQuery(hash: string): Query | undefined {
     page_size: +size,
   };
 }
+export const loans = '#/loans';
+function loanQuery(hash: string) {
+  const p = new URLSearchParams(hash.slice(loans.length + 1));
+  if ([...p.keys()].some((k) => k !== 'page' && k !== 'page_size')) return;
+  const query = parseQuery(list + '?' + p);
+  if (query) return { page: query.page!, page_size: query.page_size! };
+}
 export function confirmedRoute(epoch: string) {
   const hash = location.hash;
   const saved = history.state?.session_epoch;
   const mismatch = saved !== undefined && saved !== epoch;
+  const historyPage = hash.startsWith(loans + '?');
   const reset =
     mismatch ||
     (hash.includes('?') &&
-      (!hash.startsWith(list + '?') || saved !== epoch || !parseQuery(hash)));
-  const route = !hash ? dashboard : reset ? list : hash;
+      (saved !== epoch ||
+        (historyPage
+          ? !loanQuery(hash)
+          : !hash.startsWith(list + '?') || !parseQuery(hash))));
+  const route = !hash ? dashboard : reset ? (historyPage ? loans : list) : hash;
   history.replaceState({ session_epoch: epoch }, '', route);
   return route;
 }
 export function discardSearch() {
-  if (location.hash.includes('?')) history.replaceState(null, '', list);
+  if (location.hash.includes('?'))
+    history.replaceState(
+      null,
+      '',
+      location.hash.startsWith(loans + '?') ? loans : list,
+    );
 }
 export function routeInfo(hash: string) {
+  if (hash === loans || hash.startsWith(loans + '?'))
+    return {
+      kind: 'loans',
+      query: loanQuery(hash) ?? { page: 1, page_size: 20 },
+    } as const;
   const match =
     /^#\/assets\/([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})(\/edit)?$/i.exec(
       hash,

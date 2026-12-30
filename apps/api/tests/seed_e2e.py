@@ -84,7 +84,7 @@ def ownership(conn):
     return [users[0].id, users[1].id, markers[0].id, identity(conn)]
 
 
-def cleanup(conn, owner, expected, loans=None, operations=None):
+def verify_owner(conn, owner, expected, loans, operations):
     verify_global_limit(conn)
     if ownership(conn) != owner:
         raise RuntimeError("E2E owner changed")
@@ -110,6 +110,10 @@ def cleanup(conn, owner, expected, loans=None, operations=None):
     ):
         raise RuntimeError("Unexpected business data")
     verify_operations(conn, operations, actual, owner[:2], loans)
+
+
+def cleanup(conn, owner, expected, loans=None, operations=None):
+    verify_owner(conn, owner, expected, loans, operations)
     conn.execute(text("DELETE FROM asset_registry.loans"))
     conn.execute(text("DELETE FROM asset_registry.assets"))
     conn.execute(text("DELETE FROM asset_registry.audit_logs"))
@@ -144,13 +148,38 @@ def main():
             lock_stores(conn)
             secret = os.environ.get("TEST_AUTH_PASSWORD")
             if not secret:
-                cleanup(
+                evidence = (
                     conn,
                     json.loads(os.environ["TEST_E2E_OWNER"]),
                     json.loads(os.environ["TEST_E2E_ASSETS"]),
                     json.loads(os.environ["TEST_E2E_LOANS"]),
                     json.loads(os.environ["TEST_E2E_OPERATIONS"]),
                 )
+                if os.environ.get("TEST_DISABLE_MEMBER") == "yes":
+                    verify_owner(*evidence)
+                    member = evidence[1][1]
+                    # The six exclusive locks remain held through the conditional write.
+                    if evidence[3] or not conn.scalar(
+                        text(
+                            "SELECT EXISTS (SELECT FROM asset_registry.users "
+                            "WHERE id=:id AND role='MEMBER' AND is_active)"
+                        ),
+                        {"id": member},
+                    ):
+                        raise RuntimeError("Unexpected member state")
+                    if (
+                        conn.execute(
+                            text(
+                                "UPDATE asset_registry.users SET is_active=false "
+                                "WHERE id=:id AND role='MEMBER' AND is_active"
+                            ),
+                            {"id": member},
+                        ).rowcount
+                        != 1
+                    ):
+                        raise RuntimeError("Unexpected member state")
+                else:
+                    cleanup(*evidence)
                 return
             verify_global_limit(conn)
             if conn.scalar(
@@ -172,9 +201,14 @@ def main():
             conn.execute(
                 text("""
                 INSERT INTO asset_registry.users (id,email,display_name,role,password_hash,is_active,created_at,updated_at)
-                VALUES (gen_random_uuid(),'other@example.com','別の検証利用者','MEMBER',:hash,true,now(),now())
+                VALUES (gen_random_uuid(),'other@example.com',:name,'MEMBER',:hash,true,now(),now())
             """),
-                {"hash": HASH.hash(os.environ["TEST_AUTH_OTHER_PASSWORD"])},
+                {
+                    "hash": HASH.hash(os.environ["TEST_AUTH_OTHER_PASSWORD"]),
+                    "name": "検証管理者"
+                    if os.environ.get("TEST_SAME_NAME") == "yes"
+                    else "別の検証利用者",
+                },
             )
             marker = ownership(conn)
         print(json.dumps(marker))

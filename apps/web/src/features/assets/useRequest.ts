@@ -17,6 +17,7 @@ type Result<T> = {
 export type Failure = {
   status: number;
   code?: string;
+  requestId?: string;
   fields?: Record<string, string[]>;
 };
 export function errorText({ status, code }: Failure) {
@@ -50,7 +51,7 @@ export function useRequest(access: Access) {
   return useCallback(
     async function execute<T>(
       send: (signal: AbortSignal) => Promise<Result<T>>,
-      success: (data: T) => void,
+      success: (data: T, response: Response) => void,
       failure: (error: Failure) => void,
     ) {
       if (lifetime.aborted || location.hash !== hash) return;
@@ -87,7 +88,10 @@ export function useRequest(access: Access) {
             return { result: send(signal) };
           },
         );
-        if (!pending) return;
+        if (!pending) {
+          if (live() && signal.aborted) refresh(false, view);
+          return;
+        }
         const { response, data, error } = await pending.result;
         if (!live()) return;
         if (controller.signal.aborted) {
@@ -99,11 +103,13 @@ export function useRequest(access: Access) {
           refresh(false, view);
           return;
         }
-        if (response.ok && data) success(data);
+        if (response.ok && data) success(data, response);
         else
           failure({
             status: response.status,
             code: error?.code,
+            requestId:
+              response.headers.get('x-request-id') ?? error?.request_id,
             fields: error?.field_errors,
           });
       } catch {

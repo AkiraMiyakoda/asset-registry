@@ -562,3 +562,55 @@ dd,
     font-size: 1.6rem;
   }
 }
+.movement {
+  margin-bottom: 1rem;
+  overflow-wrap: anywhere;
+}
+.movement .actions {
+  margin-top: 1rem;
+}
+.movement form.actions {
+  align-items: end;
+}
+.movement label {
+  max-width: 100%;
+}
+.uuid {
+  overflow-wrap: anywhere;
+  font-size: 0.93em;
+}
+.candidate {
+  display: block;
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  margin: 0.5rem 0;
+  padding-block: 0.75rem;
+}
+.danger {
+  color: #922522;
+}
+.history-size {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+}
+.history-size select {
+  margin: 0;
+}
+.movement p {
+  margin-block: 0.65rem;
+}
+.movement .uuid {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+  background: #f0f5f8;
+  border-radius: 4px;
+  padding: 2px 7px;
+}
+.movement .bar + p {
+  margin-top: 1rem;
+}

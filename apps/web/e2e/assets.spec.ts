@@ -668,3 +668,461 @@ test('fixture reconciles confirmed state operations through API responses', asyn
     (await (await page.request.get(path + '/' + asset)).json()).status,
   ).toBe('RETIRED');
 });
+
+const button = (p: Page, name: string) =>
+  p.getByRole('button', { name, exact: true });
+async function detail(p: Page, id: string) {
+  await p.goto('/#/assets/' + id);
+  await expect(
+    p.getByRole('heading', { name: '貸出・状態管理' }),
+  ).toBeVisible();
+}
+async function prepare(p: Page, users: Users, count = 1) {
+  await login(p, users.password);
+  await seed(p, users, count);
+  await users.observe(p);
+  const ids = Object.keys(users.assets);
+  await detail(p, ids[0]!);
+  return ids;
+}
+async function operate(p: Page, name: string) {
+  await button(p, name === '貸出' ? '自分に貸し出す' : name).press('Enter');
+  await button(p, name + 'を確定').press('Enter');
+  await expect(p.getByText(name + 'が完了しました。')).toBeVisible();
+  await expect(
+    p.getByRole('heading', { name: '貸出・状態管理' }),
+  ).toBeVisible();
+}
+async function checkCount(p: Page, label: string, code: string) {
+  await p.getByRole('link', { name: 'ダッシュボード' }).click();
+  const count = p.getByRole('button', { name: new RegExp(label) });
+  await expect(count).toContainText('1件');
+  await count.click();
+  await expect(p.locator('tbody tr')).toHaveCount(1);
+  await p.getByRole('link', { name: code }).click();
+}
+async function account(p: Page, id: string) {
+  await p.getByRole('link', { name: 'アカウント' }).click();
+  await expect(p.locator('.account code')).toHaveText(id);
+}
+test('loan UI: keyboard, cancellation, maintenance, retirement and counts', async ({
+  page,
+  users,
+}) => {
+  const [, second] = await prepare(page, users, 2);
+  await page.setViewportSize({ width: 375, height: 790 });
+  await button(page, '除籍').press('Enter');
+  await expect(button(page, '取消')).toBeFocused();
+  await expect(page.getByText('除籍すると復元できません。')).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(button(page, '除籍')).toBeFocused();
+  await operate(page, 'メンテナンス開始');
+  await checkCount(page, 'メンテナンス中', 'EQ-001');
+  await operate(page, 'メンテナンス終了');
+  await operate(page, '除籍');
+  await expect(page.locator('.movement button')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: '編集' })).toBeVisible();
+  await checkCount(page, '廃棄・除籍済み', 'EQ-001');
+  await detail(page, second!);
+  await operate(page, 'メンテナンス開始');
+  await operate(page, '除籍');
+  await expect(page.locator('.movement button')).toHaveCount(0);
+});
+
+test.describe('loan UI: namesakes', () => {
+  test.use({ sameName: true });
+  test('UUID on another page, cancel then confirm and verify exact borrower', async ({
+    page,
+    users,
+  }) => {
+    const [asset] = await prepare(page, users);
+    const [admin, member] = users.ids();
+    await account(page, admin!);
+    await detail(page, asset!);
+    await page.setViewportSize({ width: 375, height: 800 });
+    let posts = 0;
+    page.on('request', (r) => {
+      if (r.url().endsWith('/checkout')) posts++;
+    });
+    await button(page, '貸出').click();
+    await page.getByLabel('表示名').fill('検証管理者');
+    await page.getByLabel('表示件数').selectOption('1');
+    await button(page, '候補を検索').click();
+    await expect(page.locator('.candidate')).toHaveCount(1);
+    await button(page, '次へ').click();
+    await expect(page.getByText(/2 \/ 2 ページ/)).toBeVisible();
+    const chosen = await page.locator('.candidate code').innerText();
+    expect([admin, member]).toContain(chosen);
+    expect(
+      await page.evaluate(() => JSON.stringify(history.state) + location.hash),
+    ).not.toContain('検証管理者');
+    await page.locator('.candidate').press('Enter');
+    await expect(page.locator('.movement code')).toHaveText(chosen);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(375);
+    await button(page, '取消').click();
+    expect(posts).toBe(0);
+    await expect(page.getByLabel('表示名')).toBeFocused();
+    await page.getByLabel('表示件数').selectOption('1');
+    await button(page, '候補を検索').click();
+    await expect(page.locator('.candidate')).toHaveCount(1);
+    await button(page, '次へ').click();
+    await page.locator('.candidate').filter({ hasText: chosen }).click();
+    const sent = page.waitForRequest((r) => r.url().endsWith('/checkout'));
+    await button(page, '貸出を確定').click();
+    expect((await sent).postDataJSON().borrower_id).toBe(chosen);
+    await expect(button(page, '返却')).toBeVisible();
+    await expect(page.locator('.movement code')).toHaveText(chosen);
+    expect(Object.values(users.loans)[0]?.borrower).toBe(chosen);
+    expect(posts).toBe(1);
+    await operate(page, '返却');
+  });
+});
+
+test('loan UI: candidate disabled after selection', async ({ page, users }) => {
+  await prepare(page, users);
+  await button(page, '貸出').click();
+  await page.locator('.candidate').filter({ hasText: users.ids()[1]! }).click();
+  await expect(button(page, '貸出を確定')).toBeVisible();
+  users.disableMember();
+  const rejected = page.waitForResponse((r) => r.url().endsWith('/checkout'));
+  await button(page, '貸出を確定').click();
+  expect((await rejected).status()).toBe(409);
+  await expect(page.getByRole('alert')).toContainText('選び直して');
+  await expect(page.locator('.candidate')).toHaveCount(1);
+  await expect(page.locator('.candidate')).toContainText(users.ids()[0]!);
+  await expect(button(page, '貸出を確定')).toHaveCount(0);
+  expect(Object.keys(users.loans)).toHaveLength(0);
+});
+
+test('loan UI: both roles, proxy, own return, privacy and history', async ({
+  page,
+  users,
+}) => {
+  const [asset, other] = await prepare(page, users, 2);
+  const [admin, member] = users.ids();
+  for (const id of [admin!, member!]) {
+    await button(page, '貸出').click();
+    await page.locator('.candidate').filter({ hasText: id }).click();
+    if (id === member && process.env.TEST_CAPTURE_DIR)
+      await page.screenshot({
+        path: process.env.TEST_CAPTURE_DIR + '/m3-03-confirm.png',
+        fullPage: true,
+      });
+    await button(page, '貸出を確定').click();
+    await expect(button(page, '返却')).toBeVisible();
+    if (id === admin) {
+      await checkCount(page, '貸出中', 'EQ-001');
+      await detail(page, other!);
+    }
+  }
+  await page.getByRole('link', { name: '貸出履歴' }).click();
+  await expect(page.locator('article')).toHaveCount(2);
+  await page.getByLabel('1ページの件数').selectOption('1');
+  await expect(page.locator('article')).toHaveCount(1);
+  await button(page, '次へ').click();
+  await expect(page.locator('article')).toContainText('EQ-001');
+  await page.goBack();
+  await expect(page.locator('article')).toContainText('EQ-002');
+  await page.goForward();
+  await expect(page.locator('article')).toContainText('EQ-001');
+  await button(page, '前へ').click();
+  await expect(page.locator('article')).toContainText('EQ-002');
+  await page.locator('article a').first().click();
+  await operate(page, '返却');
+  await checkCount(page, '利用可能', 'EQ-002');
+  await page.getByRole('link', { name: '貸出履歴' }).click();
+  await expect(page.locator('article')).toHaveCount(2);
+  if (process.env.TEST_CAPTURE_DIR)
+    await page.screenshot({
+      path: process.env.TEST_CAPTURE_DIR + '/m3-03-loans.png',
+      fullPage: true,
+    });
+  await button(page, 'ログアウト').click();
+  await expect(button(page, 'ログイン')).toBeVisible();
+  await login(page, users.other, true);
+  await account(page, member!);
+  let queries = 0;
+  page.on('request', (r) => {
+    if (r.url().includes('/borrowers')) queries++;
+  });
+  await detail(page, asset!);
+  await expect(page.locator('.movement')).not.toContainText(admin!);
+  await expect(page.locator('.movement')).not.toContainText('検証管理者');
+  await expect(page.locator('.movement')).not.toContainText('日本時間');
+  await expect(page.locator('.movement button')).toHaveCount(0);
+  await detail(page, other!);
+  await operate(page, '貸出');
+  await operate(page, '返却');
+  expect(queries).toBe(0);
+  await page.getByRole('link', { name: '貸出履歴' }).click();
+  await expect(
+    page.getByRole('heading', { name: '自分の貸出履歴' }),
+  ).toBeVisible();
+  await expect(page.locator('article')).toHaveCount(2);
+  await expect(page.locator('article').first()).toContainText('返却済み');
+  await expect(page.getByText(/EQ-001/)).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator('article')).toHaveCount(2);
+});
+
+test('loan UI: two tabs reject stale transition and edit', async ({
+  page,
+  users,
+  context,
+}) => {
+  const [id] = await prepare(page, users);
+  const second = await context.newPage();
+  await users.observe(second);
+  await detail(second, id!);
+  await button(second, '除籍').click();
+  await operate(page, 'メンテナンス開始');
+  await button(second, '除籍を確定').click();
+  await expect(second.getByRole('alert')).toContainText('選び直して');
+  await expect(button(second, 'メンテナンス終了')).toBeVisible();
+  await second.getByRole('link', { name: '編集' }).click();
+  await second.getByLabel('カテゴリ', { exact: true }).fill('PC');
+  await operate(page, 'メンテナンス終了');
+  const finish = users.begin(
+    'asset.updated',
+    { previous_version: 2, new_version: 3, changed_fields: ['category'] },
+    id,
+  );
+  const refused = second.waitForResponse(
+    (r) => r.request().method() === 'PATCH',
+  );
+  await button(second, '保存').click();
+  await finish(await refused);
+  expect((await refused).status()).toBe(409);
+  await expect(button(second, '最新の内容を取得')).toBeVisible();
+  await detail(second, id!);
+  await operate(second, '除籍');
+});
+
+test('loan UI: simulated loss before upstream dispatch, no retry', async ({
+  page,
+  users,
+}) => {
+  await prepare(page, users);
+  let blocked = 0;
+  await page.route('**/checkout', async (route) => {
+    blocked++;
+    await route.abort();
+  });
+  await button(page, '貸出').click();
+  await page.locator('.candidate').first().click();
+  await button(page, '貸出を確定').click();
+  await expect(page.getByRole('alert')).toContainText('結果を確認できません');
+  await expect(page.getByText('貸出履歴はありません。')).toBeVisible();
+  await expect(button(page, '貸出')).toBeVisible();
+  expect(blocked).toBe(1);
+  expect(Object.keys(users.loans)).toHaveLength(0);
+});
+
+test('loan UI: same account signs in again during borrower confirmation', async ({
+  page,
+  users,
+  context,
+}) => {
+  const [asset] = await prepare(page, users);
+  const other = await context.newPage();
+  await other.goto('/#/account');
+  await expect(other.locator('.account code')).toHaveText(users.ids()[0]!);
+  let posts = 0,
+    searches = 0;
+  page.on('request', (r) => {
+    if (r.url().endsWith('/checkout')) posts++;
+    if (new URL(r.url()).searchParams.get('q') === '別の検証') searches++;
+  });
+  await button(page, '貸出').click();
+  await page.getByLabel('表示名').fill('別の検証');
+  await button(page, '候補を検索').click();
+  await expect(page.locator('.candidate')).toHaveCount(1);
+  await page.locator('.candidate').click();
+  await expect(button(page, '貸出を確定')).toBeVisible();
+  await button(other, 'ログアウト').click();
+  await expect(button(page, 'ログイン')).toBeVisible();
+  await login(other, users.password);
+  await expect(button(page, 'ログアウト')).toBeVisible();
+  await expect(button(page, '貸出を確定')).toHaveCount(0);
+  await expect(page.getByText(users.ids()[1]!)).toHaveCount(0);
+  await detail(page, asset!);
+  await button(page, '貸出').click();
+  await expect(page.getByLabel('表示名')).toHaveValue('');
+  await expect(page.locator('.candidate')).toHaveCount(2);
+  expect(posts).toBe(0);
+  expect(searches).toBe(1);
+});
+
+test('loan UI: discard delayed history across a real account switch', async ({
+  page,
+  users,
+  context,
+}) => {
+  await prepare(page, users);
+  await button(page, '貸出').click();
+  await page.locator('.candidate').filter({ hasText: users.ids()[0]! }).click();
+  await button(page, '貸出を確定').click();
+  await expect(button(page, '返却')).toBeVisible();
+  const other = await context.newPage();
+  await other.goto('/#/account');
+  const ready = barrier();
+  const release = barrier();
+  const done = barrier();
+  await page.route(
+    '**/api/v1/loans?*',
+    async (route) => {
+      const response = await route.fetch();
+      ready.resolve();
+      await release.promise;
+      try {
+        await route.fulfill({ response });
+      } finally {
+        done.resolve();
+      }
+    },
+    { times: 1 },
+  );
+  await page.getByRole('link', { name: '貸出履歴' }).click();
+  await ready.promise;
+  await expect(page.getByText('履歴を読み込んでいます…')).toBeVisible();
+  await button(other, 'ログアウト').click();
+  await expect(button(page, 'ログイン')).toBeVisible();
+  await login(other, users.other, true);
+  await expect(page.getByText('別の検証利用者 (MEMBER)')).toBeVisible();
+  release.resolve();
+  await done.promise;
+  await page.getByRole('link', { name: '貸出履歴' }).click();
+  await expect(page.getByText('貸出履歴はありません。')).toBeVisible();
+  await expect(page.getByText(users.ids()[0]!)).toHaveCount(0);
+  await expect(page.locator('article')).toHaveCount(0);
+});
+function barrier() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+test('two committed operations with lost downstream responses refresh independent histories', async ({
+  page,
+  users,
+}) => {
+  await login(page, users.password);
+  await seed(page, users, 1);
+  const asset = Object.keys(users.assets)[0]!;
+  const upstream: string[] = [];
+  await users.observe(page, async (result) => {
+    expect(result.status()).toBe(200);
+    const data = await result.json();
+    expect(data.id).toBe(asset);
+    expect(data.version).toBe(upstream.length + 2);
+    expect(data.status).toBe(upstream.length ? 'AVAILABLE' : 'ON_LOAN');
+    expect(data.updated_at).toMatch(
+      /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{6})?Z$/,
+    );
+    const request = result.headers()['x-request-id'];
+    expect(request).toBeTruthy();
+    upstream.push(request!);
+  });
+  const calls: string[] = [];
+  page.on('request', (r) => {
+    const url = new URL(r.url());
+    if (url.pathname === path + '/' + asset) calls.push('detail');
+    if (url.pathname === '/api/v1/loans') calls.push('history');
+    if (r.method() === 'POST') calls.push(url.pathname.split('/').pop()!);
+  });
+  const waiting = barrier(),
+    resume = barrier();
+  let reads = 0;
+  await page.route('**/api/v1/loans?*', async (route) => {
+    const response = await route.fetch();
+    expect(response.status()).toBe(200);
+    const { items, total } = await response.json();
+    expect(total).toBe(1);
+    const [loan] = items;
+    expect(loan.asset.id).toBe(asset);
+    expect(loan.borrower.id).toBe(users.ids()[0]);
+    expect(loan.id).toBe(Object.keys(users.loans)[0]);
+    if (++reads === 2) {
+      expect(loan.returned_at).toBeTruthy();
+      waiting.resolve();
+      await resume.promise;
+    } else expect(loan.returned_at).toBeNull();
+    await route.fulfill({ response });
+  });
+  await detail(page, asset);
+  await button(page, '貸出').click();
+  await page.locator('.candidate').filter({ hasText: users.ids()[0]! }).click();
+  await button(page, '貸出を確定').click();
+  await expect(page.getByRole('alert')).toContainText('結果を確認できません');
+  await expect(page.locator('article')).toContainText('貸出中');
+  await expect(button(page, '返却')).toBeVisible();
+  expect(calls[0]).toBe('detail');
+  expect(calls[1]).toBe('checkout');
+  expect(calls.slice(2).sort()).toEqual(['detail', 'history']);
+  await button(page, '返却').click();
+  await button(page, '返却を確定').click();
+  await waiting.promise;
+  try {
+    await expect(page.getByText('履歴を読み込んでいます…')).toBeVisible();
+    await expect(page.locator('article')).toHaveCount(0);
+    await expect(page.getByText(/全 1 件/)).toHaveCount(0);
+  } finally {
+    resume.resolve();
+  }
+  await expect(page.getByRole('alert')).toContainText('結果を確認できません');
+  await expect(page.locator('article')).toContainText('返却済み');
+  await expect(button(page, '貸出')).toBeVisible();
+  await expect(page.getByText('利用可能', { exact: true })).toBeVisible();
+  await expect(page.getByText(/完了しました/)).toHaveCount(0);
+  expect(calls[4]).toBe('return');
+  expect(calls.slice(5).sort()).toEqual(['detail', 'history']);
+  expect(new Set(upstream).size).toBe(2);
+  expect(Object.values(users.loans)).toEqual([
+    {
+      asset,
+      actor: users.ids()[0],
+      borrower: users.ids()[0],
+      returned: users.ids()[0],
+      checkout_request: upstream[0],
+      return_request: upstream[1],
+    },
+  ]);
+});
+
+for (const updated_at of ['2026-02-30T10:00:00Z', '2026-12-01T10:00:00']) {
+  test(
+    'mock invalid successful checkout time ' + updated_at,
+    async ({ page, users }) => {
+      const [id] = await prepare(page, users);
+      const calls: string[] = [];
+      page.on('request', (r) => {
+        const u = new URL(r.url());
+        if (u.pathname === path + '/' + id) calls.push('detail');
+        if (u.pathname === '/api/v1/loans') calls.push('history');
+        if (r.method() === 'POST') calls.push('post');
+      });
+      // Last registered handler runs first. No upstream write or ledger confirmation.
+      await page.route('**/checkout', (route) =>
+        route.fulfill({
+          status: 200,
+          json: { id, version: 2, status: 'ON_LOAN', updated_at },
+        }),
+      );
+      await button(page, '貸出').click();
+      await page.locator('.candidate').first().click();
+      await button(page, '貸出を確定').click();
+      await expect(page.getByRole('alert')).toContainText(
+        '結果を確認できません',
+      );
+      await expect(page.getByText('貸出履歴はありません。')).toBeVisible();
+      await expect(button(page, '貸出')).toBeVisible();
+      await expect(page.getByText(/完了しました/)).toHaveCount(0);
+      expect(calls.sort()).toEqual(['detail', 'history', 'post']);
+      expect(users.loans).toEqual({});
+    },
+  );
+}
