@@ -143,6 +143,19 @@ def test_last_reserved_version():
     c.execute.assert_not_called()
 
 
+@pytest.mark.parametrize("affected", [0, 2, -1, None])
+def test_unexpected_password_update_count_aborts_transaction(affected):
+    auth, c, tx = change_context(subject(H - 2, forced=True, expiry=EARLY))
+    c.scalar.return_value = True
+    c.execute.side_effect = [Mock(rowcount=affected)]
+    with pytest.raises(RuntimeError, match="Unexpected credential update count") as err:
+        change(auth)
+    assert tx.__exit__.call_args.args[:2] == (RuntimeError, err.value)
+    c.execute.assert_called_once()
+    assert "password_hash=:hash" in str(c.execute.call_args.args[0])
+    c.scalar.assert_called_once()
+
+
 def test_failed_increment_stops_before_sessions():
     c = Mock()
     c.execute.return_value.rowcount = 0

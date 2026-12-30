@@ -515,13 +515,15 @@ class AuthService:
                 while replacement == previous:
                     replacement = uuid4()
                 check_deadline(conn, deadline)
-                conn.execute(
+                updated = conn.execute(
                     text("""
                     UPDATE asset_registry.users SET password_hash=:hash, edit_token=:edit,
                         must_change_password=false, temporary_expires_at=NULL WHERE id=:id
                 """),
                     {"hash": new_hash, "edit": replacement, "id": user["id"]},
                 )
+                if updated.rowcount != 1:
+                    raise RuntimeError("Unexpected credential update count")
                 invalidate_sessions(conn, actor.user_id)
                 audit(
                     conn,
