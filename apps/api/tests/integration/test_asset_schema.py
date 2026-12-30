@@ -77,6 +77,7 @@ def test_columns_and_constraints(schema):
 def test_audit_matrix_and_migration(schema):
     migration = import_module("migrations.versions.0003_assets")
     with Operations.context(MigrationContext.configure(schema)):
+        import_module("migrations.versions.0005_user_management").downgrade()
         import_module("migrations.versions.0004_loans").downgrade()
         assert not schema.scalar(
             text(
@@ -261,7 +262,7 @@ def test_joint_cleanup(schema, phase):
             elif phase == "third":
                 schema.execute(
                     text("""INSERT INTO asset_registry.users
-                SELECT gen_random_uuid(),'third@example.com','third','MEMBER','fixture',true,1,now(),now()""")
+                SELECT gen_random_uuid(),'third@example.com','third','MEMBER','fixture',true,1,now(),now(),gen_random_uuid()""")
                 )
             elif phase == "second":
                 schema.execute(
@@ -294,6 +295,7 @@ def test_loan_schema(schema):
     c = schema
     migration = import_module("migrations.versions.0004_loans")
     with Operations.context(MigrationContext.configure(c)):
+        import_module("migrations.versions.0005_user_management").downgrade()
         migration.downgrade()
         c.execute(
             text("""INSERT INTO asset_registry.users(id,email,display_name,role,password_hash,is_active,created_at,updated_at)

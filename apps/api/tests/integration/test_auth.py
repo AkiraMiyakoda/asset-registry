@@ -97,7 +97,7 @@ def owned_auth_data(migrator, password_hash, assets: AssetFixture | None = None)
         """)
         ):
             raise RuntimeError("Authentication stores already in use")
-        baseline = (
+        baseline = dict(
             conn.execute(text("SELECT * FROM asset_registry.login_limits WHERE scope='global'"))
             .mappings()
             .one()
@@ -115,12 +115,28 @@ def owned_auth_data(migrator, password_hash, assets: AssetFixture | None = None)
                 AND action='auth.bootstrap_admin' AND target_type='user'"""),
             {"id": owner},
         ).scalar_one()
+        # Only seed INSERT evidence, while the initially empty stores remain locked.
+        tokens = {
+            str(owner): conn.scalar(
+                text(
+                    "SELECT details->>'edit_token_after' FROM asset_registry.audit_logs WHERE id=:marker"
+                ),
+                dict(marker=marker),
+            )
+        }
+        baseline["fixture_tokens"] = tokens
         if assets is not None:
+            tokens[str(assets.second)] = str(assets.issue("edit_token"))
             conn.execute(
                 text("""INSERT INTO asset_registry.users
-                (id,email,display_name,role,password_hash,is_active,created_at,updated_at)
-                VALUES(:id,:email,'二人目','ADMIN',:password,true,now(),now())"""),
-                {"id": assets.second, "email": assets.email, "password": password_hash},
+                (edit_token,id,email,display_name,role,password_hash,is_active,created_at,updated_at)
+                VALUES(:edit,:id,:email,'二人目','ADMIN',:password,true,now(),now())"""),
+                {
+                    "id": assets.second,
+                    "email": assets.email,
+                    "password": password_hash,
+                    "edit": tokens[str(assets.second)],
+                },
             )
     # Only a committed initialization reaches this cleanup scope.
     try:
@@ -138,6 +154,7 @@ def recover_auth(conn, stores, owner, marker, baseline, assets):
     if lock_stores(conn) != stores:
         raise RuntimeError("Authentication fixture ownership lost")
     verify_stores(conn, owner, marker, baseline, assets)
+    loan_guard.check_unmanaged(conn, baseline["fixture_tokens"])
     conn.execute(text("DELETE FROM asset_registry.loans"))
     conn.execute(text("DELETE FROM asset_registry.assets"))
     conn.execute(text("DELETE FROM asset_registry.audit_logs"))

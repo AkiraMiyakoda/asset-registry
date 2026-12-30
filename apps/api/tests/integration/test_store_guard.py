@@ -329,19 +329,27 @@ def test_operation_ownership(compose, kind, case):
                 pytest.fail("non-empty stores")
             fixture = AssetFixture("other@example.com")
             actor, marker = uuid4(), uuid4()
+            tokens = {str(actor): str(uuid4()), str(fixture.second): str(uuid4())}
+            baseline = dict(baseline, fixture_tokens=tokens)
             email = "browser@example.com" if kind == "e2e" else "integration@example.com"
             c.execute(
-                text("""INSERT INTO asset_registry.users(id,email,display_name,role,password_hash,is_active,created_at,updated_at)
-            VALUES (:id,:email,'test','ADMIN','fixture',true,now(),now()),
-            (:other,'other@example.com','other','MEMBER','fixture',true,now(),now())"""),
-                dict(id=actor, email=email, other=fixture.second),
+                text("""INSERT INTO asset_registry.users(edit_token,id,email,display_name,role,password_hash,is_active,created_at,updated_at)
+            VALUES (:first_token,:id,:email,'test','ADMIN','fixture',true,now(),now()),
+            (:second_token,:other,'other@example.com','other','MEMBER','fixture',true,now(),now())"""),
+                dict(
+                    id=actor,
+                    email=email,
+                    other=fixture.second,
+                    first_token=tokens[str(actor)],
+                    second_token=tokens[str(fixture.second)],
+                ),
             )
             c.execute(
                 text("""INSERT INTO asset_registry.audit_logs(id,action,target_type,target_id,request_id,occurred_at)
             VALUES(:marker,'auth.bootstrap_admin','user',:id,gen_random_uuid(),now())"""),
                 dict(marker=marker, id=actor),
             )
-            owner = [str(actor), str(fixture.second), str(marker), stores]
+            owner = [str(actor), str(fixture.second), str(marker), stores, tokens]
             asset = fixture.issue("asset")
             loan = fixture.issue("loan")
             audit = fixture.issue("audit")

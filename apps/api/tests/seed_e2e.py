@@ -12,7 +12,13 @@ from app.auth.security import HASH
 from app.auth.service import GLOBAL_KEY
 from app.cli.bootstrap_admin import create_admin
 from app.persistence.database import DatabaseSettings, create_database_engine
-from tests.loan_guard import identity, lock_stores, verify_global_limit, verify_operations
+from tests.loan_guard import (
+    check_unmanaged,
+    identity,
+    lock_stores,
+    verify_global_limit,
+    verify_operations,
+)
 
 
 def isolated_port() -> int:
@@ -68,7 +74,7 @@ def isolated_port() -> int:
 
 def ownership(conn):
     users = conn.execute(
-        text("SELECT id::text,email FROM asset_registry.users ORDER BY email")
+        text("SELECT id::text,email,edit_token::text FROM asset_registry.users ORDER BY email")
     ).all()
     markers = conn.execute(
         text(
@@ -81,7 +87,13 @@ def ownership(conn):
         or markers[0].target_id != users[0].id
     ):
         raise RuntimeError("Missing E2E owner")
-    return [users[0].id, users[1].id, markers[0].id, identity(conn)]
+    return [
+        users[0].id,
+        users[1].id,
+        markers[0].id,
+        identity(conn),
+        {r.id: r.edit_token for r in users},
+    ]
 
 
 def verify_owner(conn, owner, expected, loans, operations):
@@ -110,6 +122,7 @@ def verify_owner(conn, owner, expected, loans, operations):
     ):
         raise RuntimeError("Unexpected business data")
     verify_operations(conn, operations, actual, owner[:2], loans)
+    check_unmanaged(conn, owner[4])
 
 
 def cleanup(conn, owner, expected, loans=None, operations=None):
@@ -200,8 +213,8 @@ def main():
                 raise RuntimeError("Could not create the isolated E2E administrator")
             conn.execute(
                 text("""
-                INSERT INTO asset_registry.users (id,email,display_name,role,password_hash,is_active,created_at,updated_at)
-                VALUES (gen_random_uuid(),'other@example.com',:name,'MEMBER',:hash,true,now(),now())
+                INSERT INTO asset_registry.users (edit_token,id,email,display_name,role,password_hash,is_active,created_at,updated_at)
+                VALUES (gen_random_uuid(),gen_random_uuid(),'other@example.com',:name,'MEMBER',:hash,true,now(),now())
             """),
                 {
                     "hash": HASH.hash(os.environ["TEST_AUTH_OTHER_PASSWORD"]),
