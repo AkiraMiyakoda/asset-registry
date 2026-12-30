@@ -554,3 +554,286 @@ it('clears a dashboard on session expiry', async () => {
   expect(screen.queryByText('資産総数')).toBeNull();
   expect(requests).toHaveLength(1);
 });
+
+const available = { ...row, status: 'AVAILABLE', current_loan: null };
+const candidate = {
+  id: 'ad37ce31-0e75-4210-9136-69c0872cdd15',
+  display_name: '候補A',
+};
+const loanEntry = {
+  id,
+  asset: row,
+  borrower: candidate,
+  checked_out_at: row.created_at,
+  returned_at: null,
+};
+const loanPage = { page: 1, page_size: 1, total: 1, items: [loanEntry] };
+it.each([
+  ['AVAILABLE', false, ['自分に貸し出す']],
+  ['ON_LOAN', true, ['返却']],
+  ['ON_LOAN', false, []],
+  ['MAINTENANCE', false, []],
+  ['RETIRED', false, []],
+] as const)('member permissions %s own=%s', async (status, mine, expected) => {
+  const { requests } = mount(
+    url,
+    () =>
+      Response.json({
+        ...row,
+        status,
+        current_loan: status === 'ON_LOAN' ? { is_mine: mine } : null,
+      }),
+    'MEMBER',
+  );
+  await screen.findByText('貸出・状態管理');
+  expect(
+    Array.from(
+      document.querySelectorAll('.movement button'),
+      (b) => b.textContent,
+    ),
+  ).toEqual(expected);
+  expect(screen.queryByText('編集')).toBeNull();
+  expect(requests).toHaveLength(1);
+});
+it.each([Number.MAX_SAFE_INTEGER - 1, Number.MAX_SAFE_INTEGER])(
+  'reserves the last version %i',
+  async (version) => {
+    mount(url, () => Response.json({ ...available, version }));
+    await screen.findByText(/終了用の版予約/);
+    for (const op of ['貸出', 'メンテナンス開始'])
+      expect((button(op) as HTMLButtonElement).disabled).toBe(true);
+    expect((button('除籍') as HTMLButtonElement).disabled).toBe(
+      version === Number.MAX_SAFE_INTEGER,
+    );
+  },
+);
+it('uses the reserved version for return', async () => {
+  const version = Number.MAX_SAFE_INTEGER - 1;
+  const { requests } = mount(
+    url,
+    (r) =>
+      r.method === 'POST'
+        ? Response.json({ ...available, version: version + 1 })
+        : Response.json({ ...row, version, current_loan: { is_mine: true } }),
+    'MEMBER',
+  );
+  fireEvent.click(await screen.findByText('返却'));
+  fireEvent.click(button('返却を確定'));
+  await screen.findByText('返却が完了しました。');
+  expect(await requests[1]!.json()).toEqual({ version });
+});
+it.each(['network', 'broken', '503', 'invalid'])(
+  'checks detail and history once on uncertain checkout: %s',
+  async (fault) => {
+    const { requests } = mount(
+      url,
+      (r) => {
+        if (r.method === 'POST') {
+          if (fault === 'network') throw Error();
+          if (fault === 'broken') return new Response('{');
+          if (fault === 'invalid') return Response.json(available);
+          return Response.json({ request_id: id }, { status: 503 });
+        }
+        return Response.json(
+          r.url.includes('/loans')
+            ? { ...loanPage, total: 0, items: [] }
+            : available,
+        );
+      },
+      'MEMBER',
+    );
+    fireEvent.click(await screen.findByText('自分に貸し出す'));
+    const submit = button('貸出を確定');
+    fireEvent.click(submit);
+    fireEvent.click(submit);
+    await screen.findByText(/結果を確認できません/);
+    await screen.findByText('貸出履歴はありません。');
+    await screen.findByText('貸出・状態管理');
+    expect(requests.filter((r) => r.method === 'POST')).toHaveLength(1);
+    expect(await requests[1]!.json()).toEqual({ version: 3 });
+    expect(requests.filter((r) => r.url.endsWith(id))).toHaveLength(2);
+    expect(requests.some((r) => r.url.includes('/borrowers'))).toBe(false);
+    if (fault === '503')
+      expect(screen.getByRole('alert').textContent).toContain(id);
+  },
+);
+it('does not repeat a rejected selection and discards candidates on re-login', async () => {
+  const { requests, identity } = mount(url, (r) =>
+    r.method === 'POST'
+      ? Response.json({ code: 'CONFLICT' }, { status: 409 })
+      : Response.json(
+          r.url.includes('/borrowers')
+            ? { ...loanPage, items: [candidate] }
+            : new URL(r.url).pathname.endsWith('/assets')
+              ? page
+              : available,
+        ),
+  );
+  fireEvent.click(await screen.findByText('貸出'));
+  fireEvent.change(screen.getByLabelText('表示名'), {
+    target: { value: '候補A' },
+  });
+  fireEvent.click(button('候補を検索'));
+  fireEvent.click(await screen.findByText(candidate.id));
+  fireEvent.click(button('貸出を確定'));
+  await screen.findByText(/選び直して/);
+  fireEvent.click(await screen.findByText(candidate.id));
+  expect(screen.queryByText('候補を検索')).toBeNull();
+  identity.session_epoch = 'b'.repeat(64);
+  fireEvent.click(button('貸出を確定'));
+  await screen.findByRole('link', { name: row.name });
+  expect(screen.queryByText(candidate.id)).toBeNull();
+  expect(requests.filter((r) => r.method === 'POST')).toHaveLength(1);
+  expect(requests.filter((r) => r.url.includes('q='))).toHaveLength(1);
+  expect(JSON.stringify(history.state)).not.toContain(candidate.display_name);
+});
+it('restores only history paging and recovers an out-of-range page', async () => {
+  const { requests } = mount('#/loans?page=3&page_size=1', (r) =>
+    Response.json(
+      r.url.includes('page=3') ? { ...loanPage, page: 3, items: [] } : loanPage,
+    ),
+  );
+  fireEvent.click(await screen.findByText('先頭ページへ'));
+  await screen.findByText(candidate.id);
+  expect(location.hash).toBe('#/loans?page=1&page_size=1');
+  expect(requests).toHaveLength(2);
+});
+it.each(['q=private', 'page=0', 'page=1&page=2', 'page_size=101'])(
+  'rejects invalid history state %s',
+  async (query) => {
+    const { requests } = mount('#/loans?' + query, () =>
+      Response.json(loanPage),
+    );
+    await screen.findByText(candidate.id);
+    expect(location.hash).toBe('#/loans');
+    expect(new URL(requests[0]!.url).search).toBe('?page=1&page_size=20');
+  },
+);
+it.each([403, 503, 401])('handles loan read status %i', async (status) => {
+  const { identity } = mount('#/loans', () => {
+    if (status === 401) identity.session_epoch = 'expired';
+    return Response.json({}, { status });
+  });
+  if (status === 401) await screen.findByRole('heading', { name: 'ログイン' });
+  else
+    await screen.findByText(
+      status === 403 ? /許可されていません/ : /一時的に利用できません/,
+    );
+});
+it.each(['history', 'candidates', 'write'])(
+  'discards late %s after role switch',
+  async (kind) => {
+    let finish!: (r: Response) => void;
+    const { identity, requests } = mount(
+      kind === 'history' ? '#/loans' : url,
+      (r) => {
+        if (new URL(r.url).pathname.endsWith('/assets'))
+          return Response.json(page);
+        if (r.method === 'GET' && r.url.endsWith(id))
+          return Response.json(available);
+        return new Promise<Response>((resolve) => {
+          finish = resolve;
+        });
+      },
+    );
+    if (kind === 'candidates') fireEvent.click(await screen.findByText('貸出'));
+    if (kind === 'write') {
+      fireEvent.click(await screen.findByText('除籍'));
+      fireEvent.click(button('除籍を確定'));
+    }
+    await waitFor(() => expect(finish).toBeDefined());
+    const pending = requests.at(-1)!;
+    identity.session_epoch = 'd'.repeat(64);
+    identity.user.role = 'MEMBER';
+    identity.user.id = 'different';
+    fireEvent(window, new Event('pageshow'));
+    await screen.findByText(row.name);
+    expect(pending.signal.aborted).toBe(true);
+    await act(async () =>
+      finish(
+        Response.json(
+          kind === 'history'
+            ? loanPage
+            : kind === 'write'
+              ? { ...row, status: 'RETIRED', version: 4 }
+              : { ...loanPage, items: [candidate] },
+        ),
+      ),
+    );
+    expect(screen.queryByText(candidate.id)).toBeNull();
+    expect(screen.queryByText(/完了しました/)).toBeNull();
+  },
+);
+it('rejects a malformed response with its safe investigation ID and no retry', async () => {
+  const { requests } = mount(url, (r) =>
+    r.method === 'POST'
+      ? new Response('{', { headers: { 'x-request-id': id } })
+      : Response.json(available),
+  );
+  fireEvent.click(await screen.findByText('除籍'));
+  fireEvent.click(button('除籍を確定'));
+  await screen.findByText(/結果を確認できません/);
+  expect(screen.getByRole('alert').textContent).toContain(id);
+  expect(requests.map((r) => r.method)).toEqual(['GET', 'POST', 'GET']);
+});
+it('discards a forbidden history projection for a member', async () => {
+  mount('#/loans', () => Response.json(loanPage), 'MEMBER');
+  await screen.findByText(/表示範囲を確認できません/);
+  expect(screen.queryByText(candidate.id)).toBeNull();
+  expect(screen.queryByText(candidate.display_name)).toBeNull();
+});
+it('abandons checkout after a competing retirement without fetching candidates again', async () => {
+  let retired = false;
+  const { requests } = mount(url, (r) => {
+    if (r.method === 'POST') {
+      retired = true;
+      return Response.json({ code: 'ASSET_VERSION_CONFLICT' }, { status: 409 });
+    }
+    return Response.json(
+      r.url.includes('borrowers')
+        ? { ...loanPage, items: [candidate] }
+        : retired
+          ? { ...available, status: 'RETIRED', version: 4 }
+          : available,
+    );
+  });
+  fireEvent.click(await screen.findByText('貸出'));
+  fireEvent.click(await screen.findByText(candidate.id));
+  fireEvent.click(button('貸出を確定'));
+  await screen.findByText('廃棄・除籍済み');
+  expect(screen.queryByText(candidate.id)).toBeNull();
+  expect(requests.filter((r) => r.url.includes('borrowers'))).toHaveLength(1);
+  expect(screen.getByText('編集')).toBeTruthy();
+});
+it('drops a late search result and accepts only the selected UUID', async () => {
+  let release!: (r: Response) => void;
+  const { requests } = mount(url, (r) => {
+    if (r.url.includes('q=old'))
+      return new Promise<Response>((resolve) => {
+        release = resolve;
+      });
+    if (r.url.includes('/borrowers'))
+      return Response.json({ ...loanPage, items: [candidate] });
+    if (r.method === 'POST') return Response.json({ ...row, version: 4 });
+    return Response.json(available);
+  });
+  fireEvent.click(await screen.findByText('貸出'));
+  await screen.findByText(candidate.id);
+  change('表示名', 'old');
+  fireEvent.click(button('候補を検索'));
+  await waitFor(() => expect(release).toBeDefined());
+  change('表示名', 'new');
+  fireEvent.click(button('候補を検索'));
+  await screen.findByText(candidate.id);
+  await act(async () =>
+    release(Response.json({ ...loanPage, items: [{ ...candidate, id }] })),
+  );
+  expect(screen.queryByText(id)).toBeNull();
+  fireEvent.click(screen.getByText(candidate.id));
+  fireEvent.click(button('貸出を確定'));
+  await screen.findByText('貸出が完了しました。');
+  expect(await requests.find((r) => r.method === 'POST')!.json()).toEqual({
+    version: 3,
+    borrower_id: candidate.id,
+  });
+});

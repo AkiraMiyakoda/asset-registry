@@ -33,6 +33,9 @@ type Operation = {
 
 export type Users = {
   loans: LoanLedger;
+  ids: () => string[];
+  disableMember: () => void;
+  observe: (page: Page) => Promise<void>;
   password: string;
   other: string;
   assets: Record<string, string>;
@@ -57,8 +60,9 @@ const transitions = {
   retire: ['asset.retired', 'RETIRED'],
 } as const;
 
-export const test = base.extend<{ users: Users }>({
-  users: async ({ baseURL }, use) => {
+export const test = base.extend<{ users: Users; sameName: boolean }>({
+  sameName: [false, { option: true }],
+  users: async ({ baseURL, sameName }, use) => {
     if (!baseURL || !process.env.TEST_PRIVATE_OUTPUT)
       throw new Error('Use isolated E2E');
     let owner = '';
@@ -102,22 +106,12 @@ export const test = base.extend<{ users: Users }>({
         };
       },
       async transition(page, asset, op, borrower) {
-        const path = '/api/v1/assets/' + asset;
-        const { user } = await (
-          await page.request.get('/api/v1/auth/me')
-        ).json();
         const { csrf_token } = await (
           await page.request.get('/api/v1/auth/csrf')
         ).json();
-        const { status, version } = await (await page.request.get(path)).json();
-        const [action, target] = transitions[op];
-        const details: Record<string, unknown> = {
-          previous_status: status,
-          new_status: target,
-          previous_version: version,
-          new_version: version + 1,
-        };
-        const finish = users.begin(action, details, asset, user.id);
+        const path = '/api/v1/assets/' + asset;
+        const { version } = await (await page.request.get(path)).json();
+        const finish = await register(page, asset, op, version, borrower);
         const result = await page.request.post(path + '/' + op, {
           headers: {
             Origin: new URL(page.url()).origin,
@@ -125,6 +119,71 @@ export const test = base.extend<{ users: Users }>({
           },
           data: { version, borrower_id: borrower },
         });
+        await finish(result);
+        if (!result.ok()) throw new Error('State operation rejected');
+      },
+      ids: () => JSON.parse(owner).slice(0, 2),
+      disableMember: () => {
+        reset(false, true);
+      },
+      async observe(page) {
+        // Browser POSTs only. APIRequestContext setup and blocked mocks do not enter this route.
+        await page.route(
+          /\/api\/v1\/assets\/[a-f0-9-]+\/(checkout|return|start-maintenance|end-maintenance|retire)$/,
+          async (route) => {
+            const req = route.request();
+            const [, asset, op] = new URL(req.url()).pathname
+              .split('/')
+              .slice(-3);
+            if (
+              !asset ||
+              !op ||
+              !Object.hasOwn(transitions, op) ||
+              req.method() !== 'POST'
+            )
+              throw new Error('Unexpected operation');
+            const { version, borrower_id } = req.postDataJSON();
+            const finish = await register(
+              page,
+              asset,
+              op as keyof typeof transitions,
+              version,
+              borrower_id,
+            );
+            const result = await route.fetch({ maxRedirects: 0 });
+            await finish(result);
+            await route.fulfill({ response: result });
+          },
+        );
+      },
+      loans: {} as LoanLedger,
+      assets: {} as Record<string, string>,
+      password: randomBytes(24).toString('base64url'),
+      other: randomBytes(24).toString('base64url'),
+    };
+    async function register(
+      page: Page,
+      asset: string,
+      op: keyof typeof transitions,
+      version: number,
+      borrower?: string,
+    ) {
+      const path = '/api/v1/assets/' + asset;
+      const { user } = await (await page.request.get('/api/v1/auth/me')).json();
+      const { status, version: current } = await (
+        await page.request.get(path)
+      ).json();
+      const [action, target] = transitions[op];
+      const details: Record<string, unknown> = {
+        previous_status: status,
+        new_status: target,
+        previous_version: version,
+        new_version: version + 1,
+      };
+      const finish = users.begin(action, details, asset, user.id);
+      return async (result: APIResponse) => {
+        if (result.ok() && current !== version)
+          throw new Error('Unexpected version');
         const request = result.headers()['x-request-id'];
         if (result.ok() && request) {
           if (op === 'checkout') {
@@ -135,7 +194,13 @@ export const test = base.extend<{ users: Users }>({
               (row: { asset: { id: string }; returned_at: string | null }) =>
                 row.asset.id === asset && row.returned_at === null,
             );
-            if (active.length !== 1 || users.loans[active[0].id])
+            if (
+              active.length !== 1 ||
+              (user.role === 'ADMIN'
+                ? active[0].borrower.id !== (borrower ?? user.id)
+                : active[0].borrower !== 'SELF') ||
+              users.loans[active[0].id]
+            )
               throw new Error('Ambiguous loan');
             details.loan_id = active[0].id;
             users.loans[active[0].id] = {
@@ -159,14 +224,9 @@ export const test = base.extend<{ users: Users }>({
           }
         }
         await finish(result);
-        if (!result.ok()) throw new Error('State operation rejected');
-      },
-      loans: {} as LoanLedger,
-      assets: {} as Record<string, string>,
-      password: randomBytes(24).toString('base64url'),
-      other: randomBytes(24).toString('base64url'),
-    };
-    const reset = (seed: boolean) =>
+      };
+    }
+    const reset = (seed: boolean, disable = false) =>
       execFileSync(
         'uv',
         ['run', '--locked', 'python', '-m', 'tests.seed_e2e'],
@@ -174,6 +234,8 @@ export const test = base.extend<{ users: Users }>({
           cwd: apiDir,
           env: {
             ...process.env,
+            TEST_SAME_NAME: sameName ? 'yes' : 'no',
+            TEST_DISABLE_MEMBER: disable ? 'yes' : 'no',
             TEST_E2E_OPERATIONS: JSON.stringify(operations),
             TEST_E2E_LOANS: JSON.stringify(users.loans),
             TEST_E2E_OWNER: owner,

@@ -14,6 +14,7 @@ import {
   confirmedRoute,
   discardSearch,
   list,
+  loans,
   dashboard,
 } from '../assets/model';
 import { Assets } from '../assets/Assets';
@@ -397,6 +398,12 @@ export function AuthPanel() {
               資産一覧
             </a>
             <a
+              href={loans}
+              aria-current={route.hash.startsWith(loans) ? 'page' : undefined}
+            >
+              貸出履歴
+            </a>
+            <a
               href="#/account"
               aria-current={route.hash === '#/account' ? 'page' : undefined}
             >
@@ -416,6 +423,10 @@ export function AuthPanel() {
             <div className="card account">
               <h2 tabIndex={-1}>アカウント</h2>
               <p>メールアドレス {identity.user.email}</p>
+              <p>
+                自分のユーザーID（本人UUID）{' '}
+                <code className="uuid">{identity.user.id}</code>
+              </p>
               <p>
                 セッション有効期限{' '}
                 <time dateTime={identity.expires_at}>

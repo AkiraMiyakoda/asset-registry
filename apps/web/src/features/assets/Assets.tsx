@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import type { FormEvent } from 'react';
 import { api } from '../../api/client';
 import type { Access } from '../auth/session';
@@ -19,6 +19,7 @@ import {
   type Query,
 } from './model';
 import { useRequest, errorText } from './useRequest';
+import { History, Operations, type Detail } from './Loans';
 import { Dashboard } from './Dashboard';
 import { AssetForm } from './AssetForm';
 
@@ -45,6 +46,8 @@ export function Assets({ access }: { access: Access }) {
   if (access.hash === dashboard) return <Dashboard access={access} />;
   const route = routeInfo(access.hash);
   const admin = access.view.identity.user.role === 'ADMIN';
+  if (route.kind === 'loans')
+    return <History access={access} {...route.query} />;
   if (route.kind === 'unknown')
     return <Notice text="ページが見つかりません。" />;
   if (route.kind === 'list')
@@ -279,12 +282,21 @@ function RecordView({
   edit: boolean;
   admin: boolean;
 }) {
-  const [asset, setAsset] = useState<Asset>();
+  const [asset, setAsset] = useState<Detail>();
+  const feedback = useRef<HTMLParagraphElement>(null);
+  const [revision, advance] = useState(0);
+  const [notice, setNotice] = useState<{
+    text: string;
+    check?: boolean;
+    pick?: boolean;
+    warn?: boolean;
+  }>();
   const [error, setError] = useState('');
   const request = useRequest(access);
   function load() {
     setError('');
-    void request<Asset>(
+    setAsset(undefined);
+    void request<Detail>(
       (signal) =>
         api.GET('/api/v1/assets/{id}', {
           signal,
@@ -302,6 +314,9 @@ function RecordView({
     );
   }
   useEffect(load, [request, id]);
+  useEffect(() => {
+    feedback.current?.focus();
+  }, [notice]);
   return (
     <>
       <Back />
@@ -313,6 +328,16 @@ function RecordView({
           </a>
         )}
       </div>
+      {notice && (
+        <p
+          ref={feedback}
+          tabIndex={-1}
+          className="card movement"
+          role={notice.warn ? 'alert' : 'status'}
+        >
+          {notice.text}
+        </p>
+      )}
       {error ? (
         <div role="alert">
           {error} <button onClick={load}>再取得</button>
@@ -322,35 +347,48 @@ function RecordView({
       ) : edit ? (
         <AssetForm access={access} asset={asset} />
       ) : (
-        <section className="card">
-          <div className="bar">
-            <h3>{asset.name}</h3>
-            <Status value={asset.status} />
-          </div>
-          <dl>
-            {fields
-              .filter((k) => k !== 'name')
-              .map((k) => (
-                <div key={k}>
-                  <dt>{labels[k]}</dt>
-                  <dd>{asset[k] ?? '—'}</dd>
-                </div>
-              ))}
-            <div>
-              <dt>登録日時（日本時間）</dt>
-              <dd>{date(asset.created_at)}</dd>
+        <>
+          <Operations
+            key={revision}
+            access={access}
+            asset={asset}
+            pick={notice?.pick}
+            reload={(n) => {
+              setNotice(n);
+              advance((value) => value + 1);
+              load();
+            }}
+          />
+          <section className="card">
+            <div className="bar">
+              <h3>{asset.name}</h3>
             </div>
-            <div>
-              <dt>更新日時（日本時間）</dt>
-              <dd>{date(asset.updated_at)}</dd>
-            </div>
-            <div>
-              <dt>版</dt>
-              <dd>{asset.version}</dd>
-            </div>
-          </dl>
-        </section>
+            <dl>
+              {fields
+                .filter((k) => k !== 'name')
+                .map((k) => (
+                  <div key={k}>
+                    <dt>{labels[k]}</dt>
+                    <dd>{asset[k] ?? '—'}</dd>
+                  </div>
+                ))}
+              <div>
+                <dt>登録日時（日本時間）</dt>
+                <dd>{date(asset.created_at)}</dd>
+              </div>
+              <div>
+                <dt>更新日時（日本時間）</dt>
+                <dd>{date(asset.updated_at)}</dd>
+              </div>
+              <div>
+                <dt>版</dt>
+                <dd>{asset.version}</dd>
+              </div>
+            </dl>
+          </section>
+        </>
       )}
+      {notice?.check && <History access={access} page={1} page_size={20} />}
     </>
   );
 }

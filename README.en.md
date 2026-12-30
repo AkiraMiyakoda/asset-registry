@@ -8,7 +8,7 @@ A human maintainer approves the requirements and design, decides which risks to 
 
 ## Progress and quality metrics
 
-**On December 30, 2026, the maintainer approved completion of M3-02 in [PR #30](https://github.com/AkiraMiyakoda/asset-registry/pull/30)** after [two independent reviews](docs/reviews/m3-02-summary.md). The API supports checkout, return, starting and ending maintenance, retirement, loan history and borrower selection for administrators. Asset details include current loan information according to the caller’s permissions. Loan changes, asset updates and audit entries commit together. Work on the M3-03 screens had not started at approval.
+**On December 30, 2026, the maintainer approved completion of M3-02 in [PR #30](https://github.com/AkiraMiyakoda/asset-registry/pull/30)** after [two independent reviews](docs/reviews/m3-02-summary.md). The API supports checkout, return, starting and ending maintenance, retirement, loan history and borrower selection for administrators. Asset details include current loan information according to the caller’s permissions. Loan changes, asset updates and audit entries commit together. The [M3-03 screens and tests](docs/m3-03-verification.md) are ready for independent review. The figures below refer to the approved M3-02 baseline.
 
 Authentication, asset management, search and the dashboard are available through the Web UI and API as of [M2](docs/reviews/m2-04-summary.md). The 464 tests below cover existing features and the new M3-02 APIs.
 
@@ -89,8 +89,9 @@ The [development plan](docs/development-plan.md) records completion of [M1](docs
 - **Authentication UI and API** — The Japanese UI shows API connectivity and lets users sign in, check their email address and session expiry, change their password and sign out. An interactive CLI creates the initial administrator. The API audits authentication events.
 - **Asset management API** — Authenticated ADMIN and MEMBER users can [list, search and view assets and retrieve counts by status](docs/openapi.json). Only ADMIN users can register assets and correct basic information. Writes require a same-origin request and a CSRF token. Send the retrieved `version` when editing and fetch the asset again on conflict.
 - **Asset UI** — The dashboard opens after sign-in. Select the total to open the [asset list](docs/images/m2-03-assets.png) or a status count to see a filtered list. Select a code or name to see [details](docs/images/m2-03-detail.png). ADMIN users can register and edit assets. On conflict, retrieve and compare the latest values before editing again. Account details and password changes are under アカウント (Account).
-- **Loan and status APIs (M3-02)** — The API supports checkout, return, starting and ending maintenance, retirement, loan history and administrator-only borrower selection. The corresponding screens are planned for M3-03.
-- **Planned work** — M3-03 covers the UI, and M3-2 covers user management. M4 adds audit browsing and CSV. M5 covers performance and backup restoration tests. A public demo is also planned.
+- **Loan and status APIs (M3-02)** — The API supports checkout, return, starting and ending maintenance, retirement, loan history and administrator-only borrower selection.
+- **Loan and status screens (M3-03)** — Asset details show actions by role and status. Administrators compare the full UUID with the ID the borrower sees under Account and cancel if they cannot verify it. Loan history shows all borrowers to administrators and only personal loans to members.
+- **Planned work** — M3-04 covers integrated verification, and M3-2 covers user management. M4 adds audit browsing and CSV. M5 covers performance and backup restoration tests. A public demo is also planned.
 
 <details>
 <summary>Asset screens with fictional test data</summary>
@@ -102,6 +103,10 @@ The screenshots use separate test fixtures, so asset counts differ.
 ![Asset list and filters](docs/images/m2-03-assets.png)
 
 ![Asset details](docs/images/m2-03-detail.png)
+
+![Checkout confirmation with fictional UUID](docs/images/m3-03-confirm.png)
+
+![Administrator loan history](docs/images/m3-03-loans.png)
 
 </details>
 
@@ -120,7 +125,7 @@ The maintainer kept the quality gates in place and weighed the benefit of more t
 - **[Environment and operations](docs/m1-08-verification.md)** — Verification used an isolated clone on an existing Linux host and GitHub Actions. A fresh OS, shared libraries on minimal Linux, production-like HTTPS, multiple workers, sustained load, Safari and physical iOS devices remain unverified.
 - **[Asset API boundaries](docs/m2-02-verification.md#境界と引継ぎ)** — Time can pass between the final session check and commit. A single SQL statement returns the count and items, but separate pages can reflect intervening changes.
 - **[Asset UI verification](docs/m2-03-verification.md#受容した制約と引継ぎ)** — BFCache events, HTTP 503 and network failures were simulated. Actual BFCache restoration, assistive technology and a full accessibility audit remain unverified.
-- **[Dashboard](docs/m2-04-verification.md)** — Counts and list results can differ if data changes between requests. M3-02 checks API counts after state changes. M3-03 and M3-04 cover the UI.
+- **[Dashboard](docs/m2-04-verification.md)** — Counts and list results can differ if data changes between requests. M3-02 checks API counts after state changes. M3-03 compares dashboard counts with filtered lists after UI actions. Integrated verification remains in M3-04.
 
 ## Setup and development
 
