@@ -8,17 +8,19 @@ A human maintainer approves the requirements and design, decides which risks to 
 
 ## Progress and quality metrics
 
-**The maintainer approved M2 completion on December 28, 2026.** Authentication, asset management, search and the dashboard are available through the Web UI and API. The [independent review](docs/reviews/m2-04-summary.md) covers all four M2 stages.
+**The maintainer approved the M3-01 design on December 30, 2026.** [Draft PR #26](https://github.com/AkiraMiyakoda/asset-registry/pull/26) awaits a final diff check and merge into main. [Two independent design reviews](docs/reviews/m3-01-summary.md) covered the loan design and follow-up changes. Loans, returns, maintenance and retirement workflows are not yet implemented.
 
-| Metric at [M2 approval](docs/m2-04-verification.md#人間による最終承認) | Result |
+Authentication, asset management, search and the dashboard are available through the Web UI and API as of [M2](docs/reviews/m2-04-summary.md). The tests below cover existing features.
+
+| Metric at [M3-01 design approval](docs/m3-01-design.md#人間による最終承認) | Result |
 | --- | ---: |
-| [Accepted architecture decision records (ADRs)](docs/adr/README.md) | 16 |
+| [Accepted architecture decision records (ADRs)](docs/adr/README.md) | 19 |
 | API unit / PostgreSQL integration / combined | 188 / 89 / 277 |
 | Web unit / Chromium E2E tests | 79 / 21 |
 | **Distinct tests passed** | **377** |
 | API line coverage | 94.63% (1,023/1,081 lines) |
 | Web line coverage | 92.67% (481/519 lines) |
-| [Required CI checks on the approved commit](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52185630476) | 7/7 passed |
+| [Required CI checks on the approved commit](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52690577033) | 7/7 passed |
 
 ## AI-driven development process
 
@@ -87,7 +89,7 @@ The [development plan](docs/development-plan.md) records completion of [M1](docs
 - **Authentication UI and API** — The Japanese UI shows API connectivity and lets users sign in, check their email address and session expiry, change their password and sign out. An interactive CLI creates the initial administrator. The API audits authentication events.
 - **Asset management API** — Authenticated ADMIN and MEMBER users can [list, search and view assets and retrieve counts by status](docs/openapi.json). Only ADMIN users can register assets and correct basic information. Writes require a same-origin request and a CSRF token. Send the retrieved `version` when editing and fetch the asset again on conflict.
 - **Asset UI** — The dashboard opens after sign-in. Select the total to open the [asset list](docs/images/m2-03-assets.png) or a status count to see a filtered list. Select a code or name to see [details](docs/images/m2-03-detail.png). ADMIN users can register and edit assets. On conflict, retrieve and compare the latest values before editing again. Account details and password changes are under アカウント (Account).
-- **Planned work** — M3 covers loans, returns, status changes and user management. M4 adds audit browsing and CSV. M5 covers performance and backup restoration tests. A public demo is also planned.
+- **Planned work** — M3-02 (loan storage, APIs and auditing) is next and has not started. M3-03 covers the UI, and M3-2 covers user management. M4 adds audit browsing and CSV. M5 covers performance and backup restoration tests. A public demo is also planned.
 
 <details>
 <summary>Asset screens with fictional test data</summary>

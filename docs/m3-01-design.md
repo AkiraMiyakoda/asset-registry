@@ -1,7 +1,7 @@
-# Asset Registry｜M3-01 調査・設計案
+# Asset Registry｜M3-01 調査・設計
 
-2026-12-30 ｜ **設計方針承認済み・[第1回指摘対応](m3-01-review-01-response.md)・第2回判定待ち・ADR未採択** ｜ [仕様 v0.1.0](specification.md) 第3〜7・9・11・14・15節
-基準 [650334217e6e57795a4d6e53648acab8a0d79dee](https://github.com/AkiraMiyakoda/asset-registry/tree/650334217e6e57795a4d6e53648acab8a0d79dee)。以下のパスはこの版のルート相対。新しい名前、契約、権限は候補。実装許可や仕様改訂を意味しない。
+2026-12-30 ｜ **[完了承認済み](#人間による最終承認)・PR #26のマージ待ち** ｜ [仕様 v0.1.0](specification.md) 第3〜7・9・11・14・15節
+調査開始時の基準 [650334217e6e57795a4d6e53648acab8a0d79dee](https://github.com/AkiraMiyakoda/asset-registry/tree/650334217e6e57795a4d6e53648acab8a0d79dee)。以下のパスはこの版のルート相対。設計の承認は実装許可や仕様改訂を意味しない。正式なAPI契約の更新はM3-02で行う。
 
 ## 1　工程と受入の対応
 
@@ -9,7 +9,7 @@
 
 |工程|範囲と出口|
 |---|---|
-|M3-01|調査、設計、自己検証、独立設計レビュー提出準備。正式採択はレビューと最終承認後|
+|M3-01|調査、設計、自己検証、独立設計レビュー2回を経て完了承認済み。マージ待ち|
 |M3-02|承認後の別指示で6表保護、移行、貸出・返却・状態・履歴・詳細と承認された候補取得、監査、契約・型、実DB競合試験。保護を整える前に新表を含む試験を走らせない|
 |M3-03|詳細操作・貸出先選択・履歴と画面単体、Chromium|
 |M3-04|M3-1総合。実遷移で集計・一覧、回帰、権限・並行性、未検証範囲を確認|
@@ -87,7 +87,7 @@ FKは削除連鎖なし、親削除RESTRICT。CHECKは両方NULLまたは両方�
 - ADR-0004既定のUNIQUE (asset_id) WHERE returned_at IS NULL。単純な資産一意では履歴を残せず、通常の(asset_id,returned_at)一意ではNULL重複を防げない。[PostgreSQL 18 部分索引](https://www.postgresql.org/docs/18/indexes-partial.html)
 - 全履歴(checked_out_at DESC,id DESC)、本人用(borrower_id,checked_out_at DESC,id DESC)。無効化用(borrower_id) WHERE returned_at IS NULLはM3-05で件数・計画を見て判断。資産別検索は既定外。索引増で書込負荷が増える。totalの全件処理は残る。
 - PK、FK、必須、対のNULL、時系列、最大1件はDB。状態との同値、借主有効、終了後の再編集禁止、監査との対応は許可された取引経路で保証。他表参照CHECKは使わない。[制約の範囲](https://www.postgresql.org/docs/18/ddl-constraints.html) 遅延制約トリガーなら直接更新にも検査可能だが両表の全経路・ロック・移行復旧・試験データ作成が複雑になる。今回は導入しない。
-- asset_migratorがDDL、管理者は保守専用。asset_appはloansの7列参照、先頭5列INSERT、返却2列UPDATEだけ。DELETE、TRUNCATE、貸出時情報UPDATE、返却値付きINSERT、PUBLICへの追加権限なし。監査INSERTのみ。既存users権限維持。assetsにはUPDATE(status)だけを追加する。一般編集・登録での状態指定、管理番号の変更・再利用、物理削除は禁止。表単位の更新権限は付与しない。ADR-0015のM2権限からの変更理由と直接SQLの限界は[ADR-0017案](adr/0017-loan-model.md)を参照。[列権限と表権限](https://www.postgresql.org/docs/18/sql-grant.html)
+- asset_migratorがDDL、管理者は保守専用。asset_appはloansの7列参照、先頭5列INSERT、返却2列UPDATEだけ。DELETE、TRUNCATE、貸出時情報UPDATE、返却値付きINSERT、PUBLICへの追加権限なし。監査INSERTのみ。既存users権限維持。assetsにはUPDATE(status)だけを追加する。一般編集・登録での状態指定、管理番号の変更・再利用、物理削除は禁止。表単位の更新権限は付与しない。ADR-0015のM2権限からの変更理由と直接SQLの限界は[ADR-0017](adr/0017-loan-model.md)を参照。[列権限と表権限](https://www.postgresql.org/docs/18/sql-grant.html)
 - 0003_assetsから次の単一head候補0004_loans。書込停止下の移行取引で資産・監査を排他保護し既存9組、状態、版予約違反の有無を確認。貸出根拠のない既存ON_LOANは中断・管理者判断。推測で履歴を作らない。他状態・版・既存監査・認証行を保持し、表・索引・14組CHECK・権限を一括反映。旧版アプリとの混在は避ける。失敗時は取引取消とhead確認。
 - 戻す場合も排他下でloansが返却済みを含め1件でも存在、新5監査あり、ON_LOANあり、旧制約不適合のいずれかなら拒否。許可時だけ権限・CHECKを戻し空表を撤去。データ削除で通さない。新旧head、既存行同一性、失敗後の権限も試験する。
 
@@ -208,7 +208,7 @@ T4の本人照合はM3-03で[照合手順](#同名の貸出先の照合)の表�
 
 ## 10　判断一覧
 
-各行の先頭案がA〜D反映後の確定候補。実装工程と関連ADRは第11節を参照。
+各行の先頭案がA〜Dと[第1回指摘対応](m3-01-review-01-response.md)を反映した承認済みの判断。実装工程と関連ADRは第11節を参照。
 
 |ID・論点|推奨根拠と代案の得失|影響・残存リスク／検証|
 |---|---|---|
@@ -227,9 +227,24 @@ T4の本人照合はM3-03で[照合手順](#同名の貸出先の照合)の表�
 
 |判断|設計根拠と候補|実装・検証|
 |---|---|---|
-|A・B、D-M3-01〜03|[0015の補足](adr/0015-asset-model.md#m3-01-の補足)と[0017案](adr/0017-loan-model.md)。状態列、部分一意、終了用の版|02のDB・API、03の409表示、04の総合。T1〜4|
-|D、D-M3-04|[0014](adr/0014-authorization.md)と[0018案](adr/0018-loan-transactions.md)。関係者・再検査|02、04、05〜06の失効設計と実API、08。T2・T3|
-|C・D、D-M3-05〜09|[0016](adr/0016-asset-api-audit.md)と[0019案](adr/0019-loan-api-audit.md)。開示、契約、監査、画面|02〜04。T1〜4・T6|
+|A・B、D-M3-01〜03|[0015の補足](adr/0015-asset-model.md#m3-01-の補足)と[0017](adr/0017-loan-model.md)。状態列、部分一意、終了用の版|02のDB・API、03の409表示、04の総合。T1〜4|
+|D、D-M3-04|[0014](adr/0014-authorization.md)と[0018](adr/0018-loan-transactions.md)。関係者・再検査|02、04、05〜06の失効設計と実API、08。T2・T3|
+|C・D、D-M3-05〜09|[0016](adr/0016-asset-api-audit.md)と[0019](adr/0019-loan-api-audit.md)。開示、契約、監査、画面|02〜04。T1〜4・T6|
 |D、D-M3-10|[試験戦略](test-strategy.md#m3-1-の検証計画)。所有証明と取消|02で保護、03〜04で実導線、08で回帰。T5|
 
 [開発記録](development-log-2026-12-30.md)に初案と管理者判断を分けて記録。[開発計画](development-plan.md#m3-の工程分割)と[アーキテクチャ](architecture.md#m3-1-の設計境界)を参照。無効化等の管理契約はM3-05、監査閲覧・CSVはM4、本番相当性能・HTTPS・バックアップ復元はM5。M106-05追加5種類は受容済み・未実施で再実行・代替なし。M107-01はAccepted・改善未実施。12時間実経過、実BFCache、新規OS等も未検証のまま。
+
+## 人間による最終承認
+
+2026-12-30、管理者は[Issue #25](https://github.com/AkiraMiyakoda/asset-registry/issues/25)・[ドラフトPR #26](https://github.com/AkiraMiyakoda/asset-registry/pull/26)の設計工程M3-01の完了を承認した。レビュー基準mainは `72a7eedf36f14cdc8071a23d769b0680418bd5db`。第1回対象は `b4c218c161e4a89b51fcb438f0598a85d9136ede`、第2回・最終承認対象は [27a1beaa85256fc37f1630f81d993e967d6834f0](https://github.com/AkiraMiyakoda/asset-registry/commit/27a1beaa85256fc37f1630f81d993e967d6834f0)。
+
+[独立設計レビュー2回](reviews/m3-01-summary.md)を経てM301-01・M301-02の設計上のResolved判定、D-M3-01〜10、[ADR-0015の補足](adr/0015-asset-model.md#m3-01-の補足)を承認した。[ADR-0017](adr/0017-loan-model.md)・[0018](adr/0018-loan-transactions.md)・[0019](adr/0019-loan-api-audit.md)を正式採択し、採択済みは計19件。残る必須修正はなく、第3回は不要と判断した。最終文書差分の確認とマージ承認は別途行う。
+
+[第2回対象CI](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52690577033)は必須7/7成功。公開成果物4件の再集計はAPI単体188件（合算から統合を差し引いた値）、PostgreSQL統合89件、API合算277件、Web単体79件、Chromium 21件。重複除外377件成功、API行94.63%（1,023/1,081）、Web行92.67%（481/519）。これは既存機能の回帰結果であり、M3の新規業務機能は未実装・未検証。
+
+### 承認済みの引継ぎ事項
+
+- **M3-02（未着手）**　貸出表の追加移行、部分一意索引、6遷移と5操作API、状態操作・既存編集APIの版予約を実装する。関係ユーザーをUUID昇順に保護し、先読みした貸出の再照合、待機後・確定直前の再認証、貸出・資産・監査の原子性を実PostgreSQLで検証する。対象SQLの接続PIDと実ブロッカーを照合する。MEMBERの本人条件・開示制限とADMIN専用候補APIも対象とする。
+- **M3-02の試験DB**　[共通枠と回収の6条件](test-strategy.md#共通枠と回収の検証)を統合試験とE2Eの両経路で検証する。6表の排他保護と所有確認、共通枠の正規固定キー1件の照合、所有不一致で変更SQL発行0件・6表不変、途中例外で全表ロールバックを通常Pythonと最適化実行の双方で実証する。
+- **M3-03**　貸出・返却・メンテナンス・除籍・履歴画面、本人UUIDの確認、同名候補の照合と照合不能時の中止（貸出POSTなし）、利用者切替時の保護データ破棄を実装し、Web単体・Chromiumで確認する。人による照合の正確さは保証できない。ユーザー管理はM3-2に残す。
+- **未検証範囲**　上記の実装・検証には別途着手指示が必要。M106-05の追加失敗注入5種類は受容済み・未実施で再実行や代替なし。M107-01はAccepted・改善未実施。[minimatch保守](reviews/minimatch-summary.md#判断と引継ぎ)の初回E2E個別原因、実入力での到達性・負荷再現、過去の検出時期の差も未確認。実BFCache復元、セッション12時間の実経過、新規OS、実機ブラウザ、本番相当環境などの既存の未検証事項を引き継ぐ。
