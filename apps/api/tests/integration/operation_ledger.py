@@ -2,11 +2,13 @@
 
 import json
 from dataclasses import dataclass, field
+from datetime import datetime
 from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
 
 from app.api import assets, loans
+from app.api.asset_models import AssetResponse
 from tests.integration.transaction_probe import Probe, require
 
 PATH = "/api/v1/assets"
@@ -142,8 +144,27 @@ class AssetFixture:
         require(result.status_code == (201 if entry["action"] == "asset.created" else 200))
         self.confirm(entry, result, body, tx)
 
+    def verify_assets(self, conn):
+        from sqlalchemy import text
+
+        actual = {}
+        for row in conn.execute(text("SELECT * FROM asset_registry.assets")).mappings():
+            actual[str(row["id"])] = dict(row) | {"id": str(row["id"])}
+        if actual != self.rows:
+            raise RuntimeError("Asset ownership lost")
+
     def confirm(self, entry, result, body, tx):
         row = result.json()
+        creation = entry["action"] == "asset.created"
+        if creation or entry["action"] == "asset.updated":
+            require(set(row) == set(AssetResponse.model_fields))
+            AssetResponse.model_validate_json(result.content, strict=True)
+        else:
+            require(set(row) == {"id", "status", "version", "updated_at"})
+        for k in ("created_at", "updated_at"):
+            if k in row:
+                row[k] = datetime.fromisoformat(row[k])
+                require(row[k].tzinfo is not None)
         asset = entry["asset"]
         action = entry["action"]
         if row["id"] != asset:
@@ -156,6 +177,7 @@ class AssetFixture:
             details = {"previous_version": body["version"], "new_version": row["version"]}
             if action == "asset.updated":
                 if body["version"] == row["version"] and "audit" not in entry:
+                    require(previous == row)
                     require(
                         previous["version"] == row["version"] and entry["sequence"] == ["audit"]
                     )
@@ -230,5 +252,31 @@ class AssetFixture:
             and audit["request_id"] == request
             and audit["action"] == action
         )
-        self.rows[asset] = self.rows.get(asset, {}) | row
+        if creation:
+            expected_row = {k: normalized(k, body.get(k)) for k in AssetResponse.model_fields}
+            expected_row.update(
+                asset_code=body["asset_code"].strip().upper(),
+                id=asset,
+                status="AVAILABLE",
+                version=1,
+                created_at=row["created_at"],
+                updated_at=row["updated_at"],
+            )
+        else:
+            expected_row = self.rows[asset].copy()
+            if action == "asset.updated":
+                expected_row.update(
+                    {k: normalized(k, v) for k, v in body.items() if k != "version"}
+                )
+            else:
+                expected_row["status"] = {
+                    "asset.checked_out": "ON_LOAN",
+                    "asset.returned": "AVAILABLE",
+                    "asset.maintenance_started": "MAINTENANCE",
+                    "asset.maintenance_ended": "AVAILABLE",
+                    "asset.retired": "RETIRED",
+                }[action]
+            expected_row.update(version=body["version"] + 1, updated_at=row["updated_at"])
+        require(all(expected_row[k] == v for k, v in row.items()))
+        self.rows[asset] = expected_row
         entry.update(outcome="confirmed", request=request, details=details)

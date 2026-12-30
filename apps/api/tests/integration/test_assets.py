@@ -140,6 +140,7 @@ def test_assets(stores):
                     text("UPDATE asset_registry.assets SET status=:status,version=:v WHERE id=:id"),
                     dict(status=status, v=limit - 1, id=obj["id"]),
                 )
+            stores.ledger.rows[obj["id"]].update(status=status, version=limit - 1)
             assert (
                 a.patch(url, json={"name": status, "version": limit - 1}).json()["version"] == limit
             )
@@ -429,6 +430,7 @@ def test_dashboard_snapshot(stores, caplog):
                         text("UPDATE asset_registry.assets SET status=:status WHERE id=:id"),
                         {"status": status, "id": asset["id"]},
                     )
+            stores.ledger.rows[asset["id"]]["status"] = status
             counts[status] += 1
             check(admin)
         with caplog.at_level(logging.INFO, logger="uvicorn.error"):

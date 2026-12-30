@@ -124,11 +124,25 @@ def test_committed_recovery(compose, monkeypatch, kind):
             monkeypatch.setenv("TEST_E2E_ASSETS", json.dumps({asset: "TEST"}))
             monkeypatch.setenv("TEST_E2E_LOANS", json.dumps(fixture.loans))
             with work.begin():
-                work.execute(
+                created, updated = work.execute(
                     text(
-                        "INSERT INTO asset_registry.assets(id,asset_code,name,category) VALUES (:id,'TEST','test','test')"
+                        "INSERT INTO asset_registry.assets(id,asset_code,name,category) VALUES (:id,'TEST','test','test') RETURNING created_at,updated_at"
                     ),
                     dict(id=asset),
+                ).one()
+                fixture.rows[str(asset)] = dict(
+                    id=str(asset),
+                    asset_code="TEST",
+                    name="test",
+                    category="test",
+                    status="RETIRED",
+                    version=6,
+                    manufacturer=None,
+                    model=None,
+                    serial_number=None,
+                    notes=None,
+                    created_at=created,
+                    updated_at=updated,
                 )
                 work.execute(
                     text(
@@ -370,10 +384,24 @@ def test_operation_ownership(compose, kind, case):
                 )
                 return str(request)
 
-            c.execute(
+            created, updated = c.execute(
                 text("""INSERT INTO asset_registry.assets(id,asset_code,name,category,status,version)
-            VALUES(:id,'A','fixture','fixture','RETIRED',4)"""),
+            VALUES(:id,'A','fixture','fixture','RETIRED',4) RETURNING created_at,updated_at"""),
                 dict(id=asset),
+            ).one()
+            fixture.rows[str(asset)] = dict(
+                id=str(asset),
+                asset_code="A",
+                name="fixture",
+                category="fixture",
+                status="RETIRED",
+                version=4,
+                manufacturer=None,
+                model=None,
+                serial_number=None,
+                notes=None,
+                created_at=created,
+                updated_at=updated,
             )
             insert("asset.created", fixture.issue("audit"), dict(status="AVAILABLE", version=1))
 

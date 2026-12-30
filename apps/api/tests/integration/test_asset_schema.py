@@ -201,10 +201,24 @@ def test_joint_cleanup(schema, phase):
             key = assets.issue("asset")
             audit_id = assets.issue("audit")
             request = uuid4()
-            schema.execute(
+            created, updated = schema.execute(
                 text("""INSERT INTO asset_registry.assets(id,asset_code,name,category)
-                VALUES(:key,'TEST','fixture','fixture')"""),
+                VALUES(:key,'TEST','fixture','fixture') RETURNING created_at,updated_at"""),
                 {"key": key},
+            ).one()
+            assets.rows[str(key)] = dict(
+                id=str(key),
+                asset_code="TEST",
+                name="fixture",
+                category="fixture",
+                status="AVAILABLE",
+                version=1,
+                manufacturer=None,
+                model=None,
+                serial_number=None,
+                notes=None,
+                created_at=created,
+                updated_at=updated,
             )
             schema.execute(
                 text("""INSERT INTO asset_registry.audit_logs

@@ -79,6 +79,8 @@ def verify_stores(conn, owner, marker, baseline, assets: AssetFixture | None):
         assets.loans if assets else {},
         assets.issued if assets else None,
     )
+    if assets is not None:
+        assets.verify_assets(conn)
 
 
 @contextmanager

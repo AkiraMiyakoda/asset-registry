@@ -1,5 +1,6 @@
 """Fixture-local evidence from Core/ORM cursor events and actual DBAPI returns."""
 
+import re
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -38,10 +39,33 @@ class Transaction:
         return [s for s in self.statements if not s.cancelled and s.kind != "lock"]
 
 
+def permitted_read(sql):
+    # Only the current fixed query families. No user-supplied SQL.
+    lowered = sql.lower()
+    if re.search(
+        r"\b(into|with|insert|update(?!($| of u$))|delete|merge|call|copy|union|intersect|except|nextval|setval|set_config)\b",
+        lowered,
+    ):
+        return False
+    if lowered in {"select 1", "select pg_backend_pid()", "select clock_timestamp()"}:
+        return True
+    if not re.fullmatch(r"select [a-z0-9_%()., *:=<>'!\[\]]+", lowered):
+        return False
+    if re.search(
+        r"(?<!%)\b(?!count\b|clock_timestamp\b|in\b|and\b|or\b|any\b|uuid\b)\w+ *\(", lowered
+    ):
+        return False
+    return bool(
+        re.search(
+            r" from asset_registry\.(assets|loans|users|sessions|login_limits|audit_logs) ", lowered
+        )
+    )
+
+
 def classify(sql, params, many):
     # Do not retain SQL, credentials, session values or arbitrary parameters.
     compact = " ".join(sql.split())
-    if many or ";" in sql:
+    if many or any(x in sql for x in (";", "--", "/*", "*/")):
         return Statement("unknown", {})
     if compact.startswith(("SAVEPOINT ", "ROLLBACK TO SAVEPOINT ", "RELEASE SAVEPOINT ")):
         return Statement(compact.split()[0], {"name": compact.split()[-1]})
@@ -64,10 +88,15 @@ def classify(sql, params, many):
             "returned_by",
         }
     }
-    if compact.startswith("SELECT ") and " INTO " not in compact:
-        if "FROM asset_registry.assets " in compact and "FOR UPDATE" in compact:
+    if compact.upper().startswith("SELECT "):
+        if not permitted_read(compact):
+            return Statement("unknown", {})
+        if "from asset_registry.assets " in compact.lower() and "for update" in compact.lower():
             return Statement("lock", ids)
         return None
+    compact = re.sub(
+        r"^[a-zA-Z]+(?:\s+[iI][nN][tT][oO]|\s+[fF][rR][oO][mM])? ", lambda m: m[0].upper(), compact
+    )
     if compact == "SET LOCAL lock_timeout = '750ms'":
         return None
     if compact.startswith(
@@ -160,7 +189,45 @@ class Probe:
             if id(context) in tx.pending:
                 self.failed = True
                 raise RuntimeError("Missing SQL result")
-            tx.pending[id(context)] = True
+            tx.pending[id(context)] = (cursor, sql, params, many, "before")
+
+    def execute(self, original):
+        # Separate dialect dispatch. Missing both Engine events still leaves a mismatch.
+        def run(cursor, sql, params, context=None):
+            pair = self.live.get(cursor.connection)
+            if pair is None:
+                if self.active.get() is not None:
+                    self.failed = True
+                return original(cursor, sql, params, context)
+            entry, tx = pair
+            key = id(context)
+            pending = tx.pending.get(key)
+            valid = (
+                entry is self.active.get()
+                and pending is not None
+                and pending[0] is cursor
+                and pending[1] == sql
+                and pending[2] is params
+                and pending[3:] == (False, "before")
+            )
+            if not valid:
+                self.failed = True
+                tx.pending[key] = None
+            else:
+                tx.pending[key] = "executing"
+            original(cursor, sql, params, context)
+            if valid:
+                tx.pending[key] = (cursor, classify(sql, params, False), cursor.rowcount)
+
+        return run
+
+    def unsupported(self, original):
+        def run(*args, **kwargs):
+            if self.active.get() is not None:
+                self.failed = True
+            return original(*args, **kwargs)
+
+        return run
 
     def after(self, conn, cursor, sql, params, context, many):
         tx = self.current(conn)
@@ -241,6 +308,15 @@ class Probe:
             with self.registration() as undo:
                 d._ledger_owner = self
                 undo.callback(delattr, d, "_ledger_owner")
+                for method in ("do_execute", "do_executemany", "do_execute_no_params"):
+                    old = getattr(d, method)
+                    hook = self.execute(old) if method == "do_execute" else self.unsupported(old)
+                    if method in vars(d):
+                        undo.callback(setattr, d, method, vars(d)[method])
+                    else:
+                        undo.callback(delattr, d, method)
+                    setattr(d, method, hook)
+                    undo.callback(self.check_wrapper, d, method, hook)
                 for name, state, result in (
                     ("do_commit", "committing", "committed"),
                     ("do_rollback", "rolling_back", "rolled_back"),
