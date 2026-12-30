@@ -59,7 +59,7 @@ SOFTWARE.
 | [@humanfs/types](https://registry.npmjs.org/%40humanfs%2Ftypes/0.15.0) | 0.15.0 | Apache-2.0 |
 | [@humanwhocodes/module-importer](https://registry.npmjs.org/%40humanwhocodes%2Fmodule-importer/1.0.1) | 1.0.1 | Apache-2.0 |
 | [@humanwhocodes/retry](https://registry.npmjs.org/%40humanwhocodes%2Fretry/0.4.3) | 0.4.3 | Apache-2.0 |
-| [@isaacs/nonrecursive-glob-match](https://registry.npmjs.org/%40isaacs%2Fnonrecursive-glob-match/1.1.10) | 1.1.10 | BlueOak-1.0.0 |
+| [@isaacs/nonrecursive-glob-match](https://registry.npmjs.org/%40isaacs%2Fnonrecursive-glob-match/1.1.13) | 1.1.13 | BlueOak-1.0.0 |
 | [@jridgewell/resolve-uri](https://registry.npmjs.org/%40jridgewell%2Fresolve-uri/3.1.3) | 3.1.3 | MIT |
 | [@jridgewell/sourcemap-codec](https://registry.npmjs.org/%40jridgewell%2Fsourcemap-codec/1.6.0) | 1.6.0 | MIT |
 | [@jridgewell/trace-mapping](https://registry.npmjs.org/%40jridgewell%2Ftrace-mapping/0.3.31) | 0.3.31 | MIT |
@@ -211,7 +211,7 @@ SOFTWARE.
 | [lz-string](https://registry.npmjs.org/lz-string/1.5.0) | 1.5.0 | MIT |
 | [magic-string](https://registry.npmjs.org/magic-string/1.5.3) | 1.5.3 | MIT |
 | [magicast](https://registry.npmjs.org/magicast/0.5.5) | 0.5.5 | MIT |
-| [minimatch](https://registry.npmjs.org/minimatch/11.0.22) | 11.0.22 | BlueOak-1.0.0 |
+| [minimatch](https://registry.npmjs.org/minimatch/11.0.25) | 11.0.25 | BlueOak-1.0.0 |
 | [minimatch](https://registry.npmjs.org/minimatch/5.1.9) | 5.1.9 | ISC |
 | [ms](https://registry.npmjs.org/ms/2.1.3) | 2.1.3 | MIT |
 | [nanoid](https://registry.npmjs.org/nanoid/3.3.20) | 3.3.20 | MIT |
