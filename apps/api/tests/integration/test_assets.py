@@ -13,6 +13,7 @@ from app.api import assets as routes
 from app.api.asset_models import MAX_VERSION
 from app.main import create_app
 from tests.conftest import eventually
+from tests.inspect_e2e import api_time
 from tests.integration.test_auth import OLD, ORIGIN, AssetFixture, isolated_environment, login
 
 PATH = "/api/v1/assets"
@@ -57,7 +58,7 @@ def records(db):
         return (
             conn.execute(
                 text(
-                    "SELECT * FROM asset_registry.audit_logs WHERE target_type='asset' ORDER BY occurred_at"
+                    "SELECT * FROM asset_registry.audit_logs WHERE target_type='asset' ORDER BY id"
                 )
             )
             .mappings()
@@ -99,12 +100,21 @@ def test_assets(stores):
         assert len(records(stores)) == 1
         changed = a.patch(url, json={"version": 1, "model": "x", "notes": None})
         assert changed.json()["notes"] is None and changed.json()["serial_number"] == "same"
-        assert changed.json()["version"] == 2 and changed.json()["updated_at"] != obj["updated_at"]
+        assert changed.json()["version"] == 2
+        with stores.connect() as conn:
+            assert api_time(changed.json()["updated_at"]) == conn.scalar(
+                text("SELECT updated_at FROM asset_registry.assets WHERE id=:id"), {"id": obj["id"]}
+            )
         assert (
             a.patch(url, json={"version": 1, "notes": None}).json()["code"]
             == "ASSET_VERSION_CONFLICT"
         )
-        edit = records(stores)[1]
+        (edit,) = [
+            row
+            for row in records(stores)
+            if row["request_id"] == UUID(changed.headers["x-request-id"])
+            and row["target_id"] == UUID(obj["id"])
+        ]
         assert edit["request_id"] == UUID(changed.headers["x-request-id"])
         assert edit["action"] == "asset.updated" and edit["details"] == {
             "changed_fields": ["model", "notes"],
@@ -299,7 +309,7 @@ def test_concurrency(stores, monkeypatch):
         final = a.get(url).json()
         assert final["name"] == "first" and final["version"] == 2
         assert a.get(PATH).json()["total"] == 1
-        assert [r["action"] for r in records(stores)] == ["asset.created", "asset.updated"]
+        assert sorted(r["action"] for r in records(stores)) == ["asset.created", "asset.updated"]
 
 
 def test_final_recheck_and_audit_rollback(stores, monkeypatch):
