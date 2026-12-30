@@ -2,7 +2,6 @@
 
 import json
 from dataclasses import dataclass, field
-from datetime import datetime
 from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
@@ -10,6 +9,7 @@ from fastapi.testclient import TestClient
 from app.api import assets, loans
 from app.api.asset_models import AssetResponse
 from tests.integration.transaction_probe import Probe, require
+from tests.integration.write_receipt import instant
 
 PATH = "/api/v1/assets"
 ACTIONS = {
@@ -103,6 +103,15 @@ class AssetFixture:
 
     def resolve(self, entry, result, body):
         require(self.probe.active.get() is entry and not self.probe.failed)
+        require(
+            all(
+                item is entry
+                or item["outcome"] != "unknown"
+                or item.get("asset") != entry["asset"]
+                or "http" not in item
+                for item in self.operations
+            )
+        )
         require(entry["run"] == self.probe.run and entry["outcome"] == "unknown")
         require("http" not in entry)
         entry["http"] = result.status_code
@@ -110,6 +119,7 @@ class AssetFixture:
         business: list = []
         reservations = []
         for tx in entry["transactions"]:
+            tx.verify(entry)
             require(tx.result in ("committed", "rolled_back"))
             require(all(s.kind != "unknown" for s in tx.statements))
             writes = tx.writes()
@@ -163,7 +173,7 @@ class AssetFixture:
             require(set(row) == {"id", "status", "version", "updated_at"})
         for k in ("created_at", "updated_at"):
             if k in row:
-                row[k] = datetime.fromisoformat(row[k])
+                row[k] = instant(row[k])
                 require(row[k].tzinfo is not None)
         asset = entry["asset"]
         action = entry["action"]
@@ -252,6 +262,14 @@ class AssetFixture:
             and audit["request_id"] == request
             and audit["action"] == action
         )
+        proof = writes[-2]
+        require(proof.returned == row)
+        require(proof.binding and tx.engine_path[proof.binding[-1]][8].binding == proof.binding)
+        require(tx.engine_path[proof.binding[-1]][8].ids == proof.ids)
+        require(
+            proof.binding[:5] == (entry["run"], entry["operation"], tx.number, tx.physical, tx.pid)
+        )
+        require(tx.dialect_path[proof.binding[-1]][8].returned == row)
         if creation:
             expected_row = {k: normalized(k, body.get(k)) for k in AssetResponse.model_fields}
             expected_row.update(
@@ -259,8 +277,8 @@ class AssetFixture:
                 id=asset,
                 status="AVAILABLE",
                 version=1,
-                created_at=row["created_at"],
-                updated_at=row["updated_at"],
+                created_at=proof.returned["created_at"],
+                updated_at=proof.returned["updated_at"],
             )
         else:
             expected_row = self.rows[asset].copy()
@@ -276,7 +294,9 @@ class AssetFixture:
                     "asset.maintenance_ended": "AVAILABLE",
                     "asset.retired": "RETIRED",
                 }[action]
-            expected_row.update(version=body["version"] + 1, updated_at=row["updated_at"])
+            expected_row.update(
+                version=body["version"] + 1, updated_at=proof.returned["updated_at"]
+            )
         require(all(expected_row[k] == v for k, v in row.items()))
         self.rows[asset] = expected_row
         entry.update(outcome="confirmed", request=request, details=details)

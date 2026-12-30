@@ -10,6 +10,8 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import event
 
+from app.persistence.assets import assets
+
 
 def require(condition):
     if not condition:
@@ -22,6 +24,8 @@ class Statement:
     ids: dict[str, str]
     rows: int | None = None
     cancelled: bool = False
+    returned: dict = field(default_factory=dict)
+    binding: tuple = ()
 
 
 @dataclass
@@ -33,7 +37,20 @@ class Transaction:
     statements: list[Statement] = field(default_factory=list)
     pending: dict = field(default_factory=dict)
     saves: dict = field(default_factory=dict)
+    starts: int = 0
+    engine_path: list = field(default_factory=list)
+    dialect_path: list = field(default_factory=list)
     issued: dict[str, str] = field(default_factory=dict)
+
+    def verify(self, entry):
+        require(self.engine_path == self.dialect_path)
+        require(self.result != "committed" or len(self.engine_path) == self.starts)
+        for i, item in enumerate(self.engine_path):
+            require(
+                item[:6]
+                == (i, entry["run"], entry["operation"], self.number, self.physical, self.pid)
+            )
+        require(self.result != "committed" or not self.pending)
 
     def writes(self):
         return [s for s in self.statements if not s.cancelled and s.kind != "lock"]
@@ -42,6 +59,8 @@ class Transaction:
 def permitted_read(sql):
     # Only the current fixed query families. No user-supplied SQL.
     lowered = sql.lower()
+    if lowered.endswith(" for update of a, u"):
+        lowered = lowered.removesuffix(" for update of a, u")
     if re.search(
         r"\b(into|with|insert|update(?!($| of u$))|delete|merge|call|copy|union|intersect|except|nextval|setval|set_config)\b",
         lowered,
@@ -67,8 +86,10 @@ def classify(sql, params, many):
     compact = " ".join(sql.split())
     if many or any(x in sql for x in (";", "--", "/*", "*/")):
         return Statement("unknown", {})
-    if compact.startswith(("SAVEPOINT ", "ROLLBACK TO SAVEPOINT ", "RELEASE SAVEPOINT ")):
-        return Statement(compact.split()[0], {"name": compact.split()[-1]})
+    if re.fullmatch(
+        r"(?:SAVEPOINT|ROLLBACK TO SAVEPOINT|RELEASE SAVEPOINT) sa_savepoint_[0-9]+", compact, re.I
+    ):
+        return Statement(compact.split()[0].upper(), {"name": compact.split()[-1]})
     if not isinstance(params, dict):
         params = {}
     ids = {
@@ -91,8 +112,47 @@ def classify(sql, params, many):
     if compact.upper().startswith("SELECT "):
         if not permitted_read(compact):
             return Statement("unknown", {})
-        if "from asset_registry.assets " in compact.lower() and "for update" in compact.lower():
-            return Statement("lock", ids)
+        if re.search(r"\bfor (?:no key update|share|key share)\b", compact, re.I):
+            return Statement("unknown", {})
+        if "for update" in compact.lower():
+            shape = compact.lower()
+            if (
+                " join " in shape
+                and "asset_registry.assets" in shape
+                and not shape.endswith("for update of a, u")
+            ):
+                return Statement("unknown", {})
+            table = "asset_registry.assets"
+            projection = ", ".join(table + "." + col.name for col in assets.c)
+            where = " where " + table + ".id = %(id_1)s::uuid for update"
+            if shape == "select id from asset_registry.assets where id=%(id)s for update":
+                return Statement("lock", {"id_1": ids["id"]} if "id" in ids else {})
+            if "id_1" in ids and shape in {
+                "select " + projection + " from " + table + where,
+                "select " + table + ".status, " + table + ".version from " + table + where,
+                "select asset_registry.assets.id from asset_registry.assets where asset_registry.assets.id = %(id_1)s::uuid for update",
+            }:
+                return Statement("lock", ids)
+            if (
+                shape
+                == (
+                    "select a.id from asset_registry.assets a join asset_registry.users u "
+                    "on u.id = %(uid)s::uuid where a.id = %(id_1)s::uuid for update of a, u"
+                )
+                and isinstance(params.get("uid"), UUID)
+                and "id_1" in ids
+            ):
+                return Statement("lock", ids)
+            if not (
+                shape.endswith("for update of u")
+                and shape.startswith(
+                    "select u.id from asset_registry.sessions s join asset_registry.users u "
+                )
+                or shape.startswith("select id from asset_registry.users where id = any(")
+                or shape.startswith("select scope from asset_registry.login_limits ")
+                or shape.startswith("select asset_registry.loans.")
+            ):
+                return Statement("unknown", {})
         return None
     compact = re.sub(
         r"^[a-zA-Z]+(?:\s+[iI][nN][tT][oO]|\s+[fF][rR][oO][mM])? ", lambda m: m[0].upper(), compact
@@ -183,12 +243,56 @@ class Probe:
             raise RuntimeError("Unmatched transaction")
         return pair[1]
 
+    def receipt(self, tx, cursor, sql, params, context, many, stream):
+        op = self.active.get()
+        if op is None:
+            raise RuntimeError("No operation")
+        stmt = classify(sql, params, many)
+        if (
+            stmt
+            and stmt.kind in ("insert.assets", "update.assets")
+            and cursor.rowcount == 1
+            and "RETURNING" in sql.upper()
+            and cursor.pgresult is not None
+            and context.compiled is not None
+            and context.compiled.returning
+            and context.compiled.returning[0].name == "id"
+        ):
+            from tests.integration.write_receipt import returning
+
+            stmt.returned = returning(cursor)
+            stmt.binding = (
+                self.run,
+                op["operation"],
+                tx.number,
+                tx.physical,
+                tx.pid,
+                len(stream),
+            )
+        stream.append(
+            (
+                len(stream),
+                self.run,
+                op["operation"],
+                tx.number,
+                tx.physical,
+                tx.pid,
+                id(context),
+                id(cursor),
+                stmt,
+                cursor.rowcount,
+                cursor.statusmessage,
+            )
+        )
+        return stmt
+
     def before(self, conn, cursor, sql, params, context, many):
         tx = self.current(conn)
         if tx:
             if id(context) in tx.pending:
                 self.failed = True
                 raise RuntimeError("Missing SQL result")
+            tx.starts += 1
             tx.pending[id(context)] = (cursor, sql, params, many, "before")
 
     def execute(self, original):
@@ -215,9 +319,14 @@ class Probe:
                 tx.pending[key] = None
             else:
                 tx.pending[key] = "executing"
-            original(cursor, sql, params, context)
+            try:
+                original(cursor, sql, params, context)
+            except BaseException:
+                tx.pending[key] = "execution_error"
+                raise
             if valid:
-                tx.pending[key] = (cursor, classify(sql, params, False), cursor.rowcount)
+                statement = self.receipt(tx, cursor, sql, params, context, False, tx.dialect_path)
+                tx.pending[key] = (cursor, statement, cursor.rowcount)
 
         return run
 
@@ -233,11 +342,27 @@ class Probe:
         tx = self.current(conn)
         if not tx:
             return
-        require(id(context) in tx.pending)
-        s = classify(sql, params, many)
+        if id(context) not in tx.pending:
+            self.failed = True
+            raise RuntimeError("Missing SQL start")
+        if tx.pending[id(context)] is None and self.failed:
+            # Keep the actual DBAPI outcome observable even for a broken notification.
+            # The poisoned probe already prevents resolution and cleanup.
+            del tx.pending[id(context)]
+            return
+        s = self.receipt(tx, cursor, sql, params, context, many, tx.engine_path)
+        if (
+            tx.pending[id(context)] != (cursor, s, cursor.rowcount)
+            or tx.engine_path[-1] != tx.dialect_path[-1]
+        ):
+            self.failed = True
+            raise RuntimeError("SQL evidence mismatch")
         del tx.pending[id(context)]
         if not s:
             return
+        from copy import deepcopy
+
+        s = deepcopy(s)
         s.rows = cursor.rowcount
         if s.kind == "SAVEPOINT":
             tx.saves[s.ids["name"]] = (len(tx.statements), tx.issued.copy())
@@ -276,7 +401,9 @@ class Probe:
             tx.result = "unknown"
             try:
                 original(proxy)
-                if valid and not (result == "committed" and tx.pending):
+                if valid and not (
+                    result == "committed" and (tx.pending or tx.engine_path != tx.dialect_path)
+                ):
                     tx.result = result
             finally:
                 del self.live[raw]
