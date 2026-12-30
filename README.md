@@ -8,7 +8,7 @@ Asset Registry は、架空の小規模企業の備品を管理する Web アプ
 
 ## 開発状況と品質実績
 
-**2026年12月30日、管理者は [PR #26](https://github.com/AkiraMiyakoda/asset-registry/pull/26) の対象である M3-01 の設計工程の完了を承認しました。** [独立設計レビュー2回](docs/reviews/m3-01-summary.md)で貸出設計と指摘対応を確認しました。貸出・返却・メンテナンス・除籍の業務操作は未実装です。
+**2026年12月30日、管理者は [PR #26](https://github.com/AkiraMiyakoda/asset-registry/pull/26) の対象である M3-01 の設計工程の完了を承認しました。** [独立設計レビュー2回](docs/reviews/m3-01-summary.md)で貸出設計と指摘対応を確認しました。[M3-02](docs/m3-02-verification.md) で貸出・返却・メンテナンス・除籍と履歴の DB・API・監査を実装しました。独立レビュー前で、操作画面は未実装です。
 
 [M2](docs/reviews/m2-04-summary.md) までに認証、資産管理、検索、ダッシュボードの画面と API を実装しました。以下のテスト実績は既存機能の回帰結果です。
 
@@ -71,7 +71,7 @@ FR-006「資産詳細・編集」では、古い版に基づく更新を API で
 | 読み取り中に利用者が降格し、古い権限でデータを取得できる | [共有ロック取得後に再認証](docs/adr/0014-authorization.md)。応答値の確定と終了時の再確認まで同じトランザクションで処理 | [隔離ルートの競合試験](docs/m1-06-review-response.md)で降格が先なら401。読み取りが先なら降格が待機し、次の要求が401 |
 | 管理番号の二重登録と古い版による上書き | [正規化後の一意制約、行ロックと版照合](docs/adr/0015-asset-model.md)を併用 | [実 DB の待機を確認](docs/reviews/m2-02-summary.md)。登録は201と409、編集は200と409。資産は1件、版は2 |
 | 監査の書き込みに失敗して資産変更だけが残る | [資産変更と監査追加を同一トランザクションにまとめる](docs/adr/0016-asset-api-audit.md) | [監査処理で DB エラーを起こす試験](apps/api/tests/integration/test_assets.py)で503を確認。登録・編集とも資産と監査は変更前のまま |
-| 試験終了時、所有確認前に一部のデータが削除される | 専用の隔離 DB で5表をロックし、所有確認後に一括回収 | [回収試験](docs/m2-02-review-01-response.md)で所有不一致時は削除0回。削除後の例外でも5表すべてが回収直前と一致 |
+| 試験終了時、所有確認前に一部のデータが削除される | 専用の隔離 DB で[6表を保護](docs/m3-02-verification.md)し、所有確認後に一括回収 | [M2の回収試験](docs/m2-02-review-01-response.md)で所有不一致時は削除0回。削除後の例外でも5表すべてが回収直前と一致 |
 | API と Web の型が別々に変わる | [OpenAPI を正本](docs/adr/0006-api-contract.md)とし、FastAPI の出力と TypeScript 生成型を[差分検査](scripts/check-contract.sh) | [M2-02 マージ後の API contract](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52173897691) で両方とも差分なし |
 
 ## アーキテクチャと技術スタック
@@ -89,7 +89,7 @@ FR-006「資産詳細・編集」では、古い版に基づく更新を API で
 - **認証画面・API** — 日本語画面で API 疎通、ログイン、本人のメールアドレスとセッション期限、パスワード変更、ログアウトを確認できます。初期管理者は対話式 CLI で作成し、認証イベントは監査ログに記録します。
 - **資産管理 API** — 認証時に ADMIN と MEMBER が[一覧・検索・詳細・状態別集計](docs/openapi.json)を利用できます。登録と基本情報の訂正は ADMIN 専用です。書き込みには同一オリジンと CSRF トークンが必要です。編集時は取得した `version` を指定し、競合時は再取得してください。
 - **資産管理画面** — ログイン後はダッシュボードが開きます。総数から[資産一覧](docs/images/m2-03-assets.png)へ、状態別件数から絞り込んだ一覧へ移動できます。管理番号または資産名から[詳細](docs/images/m2-03-detail.png)へ移動できます。ADMIN は登録と編集が可能です。競合時は最新値を取得し、比較してから再編集します。本人情報とパスワード変更は「アカウント」にあります。
-- **今後の計画** — 次の M3-02（貸出DB・API・監査）は未着手です。M3-03 で画面、M3-2 でユーザー管理を扱います。M4 は監査閲覧と CSV、M5 は性能とバックアップ復元の検証です。公開デモも今後の予定です。
+- **今後の計画** — M3-03 で画面、M3-2 でユーザー管理を扱います。M4 は監査閲覧と CSV、M5 は性能とバックアップ復元の検証です。公開デモも今後の予定です。
 
 <details>
 <summary>資産管理画面（架空の試験データ）</summary>
@@ -106,7 +106,7 @@ FR-006「資産詳細・編集」では、古い版に基づく更新を API で
 
 ## テスト戦略と品質ゲート
 
-[テスト戦略](docs/test-strategy.md)では、pytest と Vitest で入力境界、実 PostgreSQL で制約・競合・ロールバック、Playwright と Chromium で[認証画面の操作](docs/m1-07-verification.md)と[資産画面](docs/m2-03-verification.md)を検証します。API 合算277件には PostgreSQL 統合89件を含みます。再実行、追加独立検証、性能測定は377件に加算していません。
+[テスト戦略](docs/test-strategy.md)では、pytest と Vitest で入力境界、実 PostgreSQL で制約・競合・ロールバック、Playwright と Chromium で[認証画面の操作](docs/m1-07-verification.md)と[資産画面](docs/m2-03-verification.md)を検証します。M3-01 時点の API 合算277件には PostgreSQL 統合89件を含みます。再実行、追加独立検証、性能測定は377件に加算していません。
 
 必須7項目は Web quality、API quality、PostgreSQL integration、Chromium E2E、API contract、Dependency audit、Secret scan です。行カバレッジの下限は API 80%、Web 70%。件数と行カバレッジだけでは、競合が実際に起きたか、期待値が正しいかは判断できません。
 
@@ -119,7 +119,7 @@ FR-006「資産詳細・編集」では、古い版に基づく更新を API で
 - **[環境と運用](docs/m1-08-verification.md)** — 既存 Linux の隔離 clone と GitHub Actions で検証しました。新規 OS、最小 Linux の共有ライブラリ、本番相当の HTTPS・複数ワーカー・長時間負荷、Safari・iOS 実機は未検証です。
 - **[資産 API の境界](docs/m2-02-verification.md#境界と引継ぎ)** — 最終のセッション検査からコミットまでに時間が経過します。検索の件数と明細は同一 SQL で取得しますが、ページをまたいだ結果の固定は保証しません。
 - **[資産画面の検証](docs/m2-03-verification.md#受容した制約と引継ぎ)** — BFCache 復帰イベント、503、通信断は模擬しました。実際のキャッシュ復元、支援技術、全面的なアクセシビリティ監査は未確認です。
-- **[ダッシュボード](docs/m2-04-verification.md)** — 集計と一覧の要求の間に更新があると件数が変わり得ます。実際の貸出・返却・状態遷移後の集計は M3 で確認します。
+- **[ダッシュボード](docs/m2-04-verification.md)** — 集計と一覧の要求の間に更新があると件数が変わり得ます。状態遷移後の API 集計を M3-02 で確認し、画面からの確認は M3-03〜04 で行います。
 
 ## 起動と開発
 
@@ -145,7 +145,7 @@ Web は既定でループバックの 5173 ポートに公開します。ポー�
 
 既定の Compose 構成では DB 移行を実行しますが、認証は無効です。API への接続に成功すると、認証欄に認証を利用できない旨が表示されます。
 
-[認証を有効にする手順](docs/database-development.md#認証を有効にする)に沿って、3種類の鍵と Web の許可オリジンを設定し、`compose.auth.yaml` を追加して起動します。DB 移行 `0003_assets` の適用を確認し、CLI で初期管理者を作成してください。Web Locks 対応ブラウザで、HTTPS または `http://127.0.0.1:5173` などの安全とみなされるループバックアドレスを使います。
+[認証を有効にする手順](docs/database-development.md#認証を有効にする)に沿って、3種類の鍵と Web の許可オリジンを設定し、`compose.auth.yaml` を追加して起動します。DB 移行 `0004_loans` の適用を確認し、CLI で初期管理者を作成してください。Web Locks 対応ブラウザで、HTTPS または `http://127.0.0.1:5173` などの安全とみなされるループバックアドレスを使います。
 
 <details>
 <summary>ホストで開発する場合の手順（固定ランタイム・起動・ビルド・契約照合）</summary>

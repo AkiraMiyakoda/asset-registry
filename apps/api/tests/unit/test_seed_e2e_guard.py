@@ -24,6 +24,7 @@ container = {
                'Env': ['POSTGRES_DB=asset_registry_test']},
     'NetworkSettings': {'Ports': {'5432/tcp': [{'HostIp': '127.0.0.1', 'HostPort': '59999' if case == 'port' else port}]}},
 }
+seed_e2e.identity=lambda conn: []
 seed_e2e.ownership=lambda conn: ['admin','member','marker']
 engine = MagicMock()
 connection=engine.begin.return_value.__enter__.return_value

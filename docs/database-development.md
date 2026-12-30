@@ -89,9 +89,13 @@ docker compose run --rm --user "$(id -u):$(id -g)" \
 
 ### 資産テーブルへの移行
 
-現行 head は `0003_assets`。書き込みを停止し、既存環境ではバックアップと復旧手順を確認してから、更新した移行イメージで `docker compose run --rm migrate alembic upgrade head` を実行する。`docker compose run --rm migrate alembic current` の head と API 再起動後の `/readyz` を確認する。初回起動では Compose の移行ジョブが適用する。
+現行 head は `0004_loans`。旧 API と新 API の混在を避ける。書き込みを停止し、既存環境ではバックアップと復旧手順を確認してから、更新した移行イメージで `docker compose run --rm migrate alembic upgrade head` を実行する。`docker compose run --rm migrate alembic current` の head と API 再起動後の `/readyz` を確認する。初回起動では Compose の移行ジョブが適用する。
 
-[ADR-0015](adr/0015-asset-model.md) の列権限を使い、asset_app の資産操作を参照、登録、基本情報・版・更新日時の更新に限定する。既存監査が [ADR-0016](adr/0016-asset-api-audit.md) の許可表に合わない場合は移行が取り消される。履歴を書き換えず原因を調べ、管理者に対応を確認する。
+旧 head `0003_assets` では [ADR-0015](adr/0015-asset-model.md) の列権限を使い、asset_app の資産操作を参照、登録、基本情報・版・更新日時の更新に限定する。既存監査が [ADR-0016](adr/0016-asset-api-audit.md) の許可表に合わない場合は移行が取り消される。履歴を書き換えず原因を調べ、管理者に対応を確認する。
+
+[ADR-0017](adr/0017-loan-model.md) の移行では既存資産と監査を排他保護する。ON_LOAN、上限版の MAINTENANCE、旧監査9組に合わないデータがあれば中断する。失敗時は head とデータを照合し、履歴を推測せず管理者に報告する。新 head で asset_app に追加するのは assets の UPDATE(status)、loans の SELECT、貸出5列の INSERT と返却2列の UPDATE。直接 SQL での状態変更は業務上の整合性を保証しない。
+
+`0003_assets` への巻き戻しでは資産・監査・貸出を排他保護し、返却済みを含む貸出、新5監査、ON_LOAN、旧監査制約違反があれば拒否する。拒否時に行を消して再試行しない。前方修正または承認済みの復元を選択する。
 
 `0002_auth` への巻き戻しは同一トランザクションで assets と audit_logs を排他保護し、資産行または資産監査があれば拒否する。両方が空の場合のみ資産表を削除し旧監査制約を復元する。データがあれば前方修正か承認済み復元を選ぶ。
 

@@ -26,6 +26,7 @@ from app.auth.service import AuthService, Denied, audit, invalidate_sessions
 from app.cli.bootstrap_admin import create_admin
 from app.main import create_app
 from app.persistence.database import DatabaseSettings, create_database_engine
+from tests import loan_guard
 
 ORIGIN = "http://127.0.0.1:5173"
 EMAIL = "integration@example.com"
@@ -34,15 +35,8 @@ NEW = "integration-only replacement"
 
 
 def lock_stores(conn):
-    conn.execute(
-        text("""LOCK TABLE asset_registry.assets, asset_registry.users, asset_registry.sessions,
-        asset_registry.audit_logs, asset_registry.login_limits IN ACCESS EXCLUSIVE MODE""")
-    )
-    return conn.execute(
-        text("""SELECT 'asset_registry.assets'::regclass::oid,'asset_registry.users'::regclass::oid,
-        'asset_registry.sessions'::regclass::oid, 'asset_registry.audit_logs'::regclass::oid,
-        'asset_registry.login_limits'::regclass::oid""")
-    ).one()
+    loan_guard.lock_stores(conn)
+    return loan_guard.identity(conn)
 
 
 def bootstrap_marker(conn, marker):
@@ -56,6 +50,7 @@ def bootstrap_marker(conn, marker):
 class AssetFixture:
     email: str
     second: UUID = data_field(default_factory=uuid4)
+    loans: dict = data_field(default_factory=dict)
     generated: set[UUID] = data_field(default_factory=set)
 
     def issue(self) -> UUID:
@@ -77,7 +72,8 @@ def verify_stores(conn, owner, marker, baseline, assets: AssetFixture | None):
     # limits belong to this run only under the exclusive empty-DB precondition.
     if (
         actual != users
-        or global_keys != [baseline["subject_key"]]
+        or global_keys != [loan_guard.GLOBAL_KEY]
+        or baseline["subject_key"] != loan_guard.GLOBAL_KEY
         or bootstrap_marker(conn, marker) != (owner, "auth.bootstrap_admin", "user")
         or conn.scalar(
             text(
@@ -87,6 +83,8 @@ def verify_stores(conn, owner, marker, baseline, assets: AssetFixture | None):
         )
     ):
         raise RuntimeError("Authentication fixture ownership lost")
+    if assets and not {UUID(k) for k in assets.loans} <= generated:
+        raise RuntimeError("Unissued loan")
     ids = set(conn.scalars(text("SELECT id FROM asset_registry.assets")))
     logs = conn.execute(
         text("SELECT id,target_id,action FROM asset_registry.audit_logs WHERE target_type='asset'")
@@ -106,8 +104,9 @@ def owned_auth_data(migrator, password_hash, assets: AssetFixture | None = None)
     # One disposable Compose run owns the initially empty stores exclusively.
     with migrator.begin() as conn:
         stores = lock_stores(conn)
+        loan_guard.verify_global_limit(conn)
         if conn.scalar(
-            text("""SELECT EXISTS(SELECT FROM asset_registry.assets) OR EXISTS(SELECT FROM asset_registry.users)
+            text("""SELECT EXISTS(SELECT FROM asset_registry.loans) OR EXISTS(SELECT FROM asset_registry.assets) OR EXISTS(SELECT FROM asset_registry.users)
             OR EXISTS(SELECT FROM asset_registry.sessions)
             OR EXISTS(SELECT FROM asset_registry.audit_logs)
             OR EXISTS(SELECT FROM asset_registry.login_limits WHERE scope <> 'global' OR attempts<>0)
@@ -144,28 +143,37 @@ def owned_auth_data(migrator, password_hash, assets: AssetFixture | None = None)
         yield owner
     finally:
         with migrator.begin() as conn:
-            if lock_stores(conn) != stores:
-                raise RuntimeError("Authentication fixture ownership lost")
-            verify_stores(conn, owner, marker, baseline, assets)
-            conn.execute(text("DELETE FROM asset_registry.assets"))
-            conn.execute(text("DELETE FROM asset_registry.audit_logs"))
-            user_ids = [owner] if assets is None else [owner, assets.second]
-            conn.execute(
-                text("DELETE FROM asset_registry.sessions WHERE user_id=ANY(:ids)"),
-                {"ids": user_ids},
-            )
-            conn.execute(
-                text("DELETE FROM asset_registry.users WHERE id=ANY(:ids)"), {"ids": user_ids}
-            )
-            conn.execute(text("DELETE FROM asset_registry.login_limits WHERE scope <> 'global'"))
-            restored = conn.execute(
-                text("""UPDATE asset_registry.login_limits SET attempts=:attempts,
-                window_start=:window_start, expires_at=:expires_at
-                WHERE scope='global' AND subject_key=:subject_key"""),
-                dict(baseline),
-            )
-            if restored.rowcount != 1:
-                raise RuntimeError("Global limit ownership lost")
+            recover_auth(conn, stores, owner, marker, baseline, assets)
+
+
+def recover_auth(conn, stores, owner, marker, baseline, assets):
+    if lock_stores(conn) != stores:
+        raise RuntimeError("Authentication fixture ownership lost")
+    verify_stores(conn, owner, marker, baseline, assets)
+    loan_guard.verify_loans(
+        conn,
+        assets.loans if assets else {},
+        set(map(str, [owner, assets.second] if assets else [owner])),
+        set(map(str, assets.generated)) if assets else set(),
+    )
+    conn.execute(text("DELETE FROM asset_registry.loans"))
+    conn.execute(text("DELETE FROM asset_registry.assets"))
+    conn.execute(text("DELETE FROM asset_registry.audit_logs"))
+    user_ids = [owner] if assets is None else [owner, assets.second]
+    conn.execute(
+        text("DELETE FROM asset_registry.sessions WHERE user_id=ANY(:ids)"),
+        {"ids": user_ids},
+    )
+    conn.execute(text("DELETE FROM asset_registry.users WHERE id=ANY(:ids)"), {"ids": user_ids})
+    conn.execute(text("DELETE FROM asset_registry.login_limits WHERE scope <> 'global'"))
+    restored = conn.execute(
+        text("""UPDATE asset_registry.login_limits SET attempts=:attempts,
+        window_start=:window_start, expires_at=:expires_at
+        WHERE scope='global' AND subject_key=:subject_key"""),
+        dict(baseline),
+    )
+    if restored.rowcount != 1:
+        raise RuntimeError("Global limit ownership lost")
 
 
 @pytest.fixture

@@ -55,7 +55,7 @@ def test_roles_and_timeouts(compose, role, expected, create):
 def test_migration_reapply_and_rollback(compose, api):
     db = engine("migration")
     try:
-        assert "0003_assets (head)" in compose(
+        assert "0004_loans (head)" in compose(
             "run", "--rm", "--no-deps", "migrate", "alembic", "current", "--check-heads"
         )
         with db.connect() as conn:
@@ -83,3 +83,12 @@ def test_db_stop_and_recovery(compose, api):
     finally:
         compose("start", "db")
     eventually(lambda: True if api.get("/readyz").status_code == 200 else None)
+    # Docker may assign a new loopback port on restart (published: 0).
+    # Only this controlled restart can refresh the test process's expected binding.
+    from tests.seed_e2e import isolated_port
+
+    host, port = compose("port", "db", "5432").rsplit(":", 1)
+    if host != "127.0.0.1":
+        raise ValueError("Unexpected database bind address")
+    os.environ["TEST_DB_PORT"] = port
+    isolated_port()

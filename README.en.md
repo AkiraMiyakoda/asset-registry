@@ -8,7 +8,7 @@ A human maintainer approves the requirements and design, decides which risks to 
 
 ## Progress and quality metrics
 
-**On December 30, 2026, the maintainer approved completion of the M3-01 design phase in [PR #26](https://github.com/AkiraMiyakoda/asset-registry/pull/26).** [Two independent design reviews](docs/reviews/m3-01-summary.md) covered the loan design and follow-up changes. Loans, returns, maintenance and retirement workflows are not yet implemented.
+**On December 30, 2026, the maintainer approved completion of the M3-01 design phase in [PR #26](https://github.com/AkiraMiyakoda/asset-registry/pull/26).** [Two independent design reviews](docs/reviews/m3-01-summary.md) covered the loan design and follow-up changes. [M3-02](docs/m3-02-verification.md) implements storage, APIs and auditing for checkout, return, maintenance, retirement and loan history. Independent review is pending. The UI is planned for M3-03.
 
 Authentication, asset management, search and the dashboard are available through the Web UI and API as of [M2](docs/reviews/m2-04-summary.md). The tests below cover existing features.
 
@@ -71,7 +71,7 @@ At the expected scale of 10,000 assets, we inspected query plans with `EXPLAIN A
 | A read could use stale permissions after a demotion | [Reauthenticate after taking a shared lock](docs/adr/0014-authorization.md). Keep response data selection and the final session check in one transaction | [Isolated route tests](docs/m1-06-review-response.md) returned 401 if demotion committed first. If the read acquired the lock first, demotion waited and the next request returned 401 |
 | Duplicate asset codes and lost edits | [Enforce uniqueness after normalization, lock rows and compare versions](docs/adr/0015-asset-model.md) | [Observed database waits](docs/reviews/m2-02-summary.md). Creates returned 201 and 409, edits 200 and 409. One asset remained at version 2 |
 | An asset change could survive a failed audit write | [Commit the change and audit entry together](docs/adr/0016-asset-api-audit.md) | [Tests that triggered a DB error during auditing](apps/api/tests/integration/test_assets.py) returned 503 for both create and edit. Assets and audit records stayed unchanged |
-| Test cleanup could delete some data before checking ownership | Lock five tables in a dedicated test DB, verify ownership and clean up in one transaction | [Cleanup tests](docs/m2-02-review-01-response.md) observed zero deletes on ownership mismatch. All five tables matched their pre-cleanup contents after a late exception |
+| Test cleanup could delete some data before checking ownership | Lock [six tables](docs/m3-02-verification.md) in a dedicated test DB, verify ownership and clean up in one transaction | [M2 cleanup tests](docs/m2-02-review-01-response.md) observed zero deletes on ownership mismatch. All five tables matched their pre-cleanup contents after a late exception |
 | API and web types can drift apart | [Use OpenAPI as the contract](docs/adr/0006-api-contract.md) and [compare](scripts/check-contract.sh) FastAPI output and regenerated TypeScript types with the checked-in files | The [API contract check after the M2-02 merge](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52173897691) found no differences in either file |
 
 ## Architecture and stack
@@ -89,7 +89,7 @@ The [development plan](docs/development-plan.md) records completion of [M1](docs
 - **Authentication UI and API** — The Japanese UI shows API connectivity and lets users sign in, check their email address and session expiry, change their password and sign out. An interactive CLI creates the initial administrator. The API audits authentication events.
 - **Asset management API** — Authenticated ADMIN and MEMBER users can [list, search and view assets and retrieve counts by status](docs/openapi.json). Only ADMIN users can register assets and correct basic information. Writes require a same-origin request and a CSRF token. Send the retrieved `version` when editing and fetch the asset again on conflict.
 - **Asset UI** — The dashboard opens after sign-in. Select the total to open the [asset list](docs/images/m2-03-assets.png) or a status count to see a filtered list. Select a code or name to see [details](docs/images/m2-03-detail.png). ADMIN users can register and edit assets. On conflict, retrieve and compare the latest values before editing again. Account details and password changes are under アカウント (Account).
-- **Planned work** — M3-02 (loan storage, APIs and auditing) is next and has not started. M3-03 covers the UI, and M3-2 covers user management. M4 adds audit browsing and CSV. M5 covers performance and backup restoration tests. A public demo is also planned.
+- **Planned work** — M3-03 covers the UI, and M3-2 covers user management. M4 adds audit browsing and CSV. M5 covers performance and backup restoration tests. A public demo is also planned.
 
 <details>
 <summary>Asset screens with fictional test data</summary>
@@ -106,7 +106,7 @@ The screenshots use separate test fixtures, so asset counts differ.
 
 ## Testing strategy and quality gates
 
-The [test strategy](docs/test-strategy.md) uses pytest and Vitest for input boundaries, PostgreSQL for constraints, concurrency and rollback, and Playwright with Chromium for [authentication flows](docs/m1-07-verification.md) and [asset screens](docs/m2-03-verification.md). The 277 API tests include 89 PostgreSQL integration tests. The total of 377 excludes reruns, additional independent checks and performance measurements.
+The [test strategy](docs/test-strategy.md) uses pytest and Vitest for input boundaries, PostgreSQL for constraints, concurrency and rollback, and Playwright with Chromium for [authentication flows](docs/m1-07-verification.md) and [asset screens](docs/m2-03-verification.md). At M3-01, the 277 API tests included 89 PostgreSQL integration tests. The total of 377 excludes reruns, additional independent checks and performance measurements.
 
 The seven required checks are Web quality, API quality, PostgreSQL integration, Chromium E2E, API contract, Dependency audit and Secret scan. Minimum line coverage is 80% for the API and 70% for the web app. Counts and coverage alone cannot establish whether a race occurred or whether a test expected the right outcome.
 
@@ -119,7 +119,7 @@ The maintainer kept the quality gates in place and weighed the benefit of more t
 - **[Environment and operations](docs/m1-08-verification.md)** — Verification used an isolated clone on an existing Linux host and GitHub Actions. A fresh OS, shared libraries on minimal Linux, production-like HTTPS, multiple workers, sustained load, Safari and physical iOS devices remain unverified.
 - **[Asset API boundaries](docs/m2-02-verification.md#境界と引継ぎ)** — Time can pass between the final session check and commit. A single SQL statement returns the count and items, but separate pages can reflect intervening changes.
 - **[Asset UI verification](docs/m2-03-verification.md#受容した制約と引継ぎ)** — BFCache events, HTTP 503 and network failures were simulated. Actual BFCache restoration, assistive technology and a full accessibility audit remain unverified.
-- **[Dashboard](docs/m2-04-verification.md)** — Counts and list results can differ if data changes between requests. M3 will verify counts after loans, returns and status changes.
+- **[Dashboard](docs/m2-04-verification.md)** — Counts and list results can differ if data changes between requests. M3-02 checks API counts after state changes. M3-03 and M3-04 cover the UI.
 
 ## Setup and development
 
@@ -145,7 +145,7 @@ While the stack is running, check API connectivity in the [web app](http://127.0
 
 The default Compose stack runs database migrations with authentication disabled. Once the API is reachable, the Japanese authentication panel reports that authentication is unavailable.
 
-Follow [Enable authentication](docs/database-development.md#認証を有効にする) to configure three separate keys and the allowed web origin, start the stack with `compose.auth.yaml`, verify that the `0003_assets` migration has been applied, and create the initial administrator via the CLI. Use a browser with Web Locks support over HTTPS or a trusted loopback address such as `http://127.0.0.1:5173`.
+Follow [Enable authentication](docs/database-development.md#認証を有効にする) to configure three separate keys and the allowed web origin, start the stack with `compose.auth.yaml`, verify that the `0004_loans` migration has been applied, and create the initial administrator via the CLI. Use a browser with Web Locks support over HTTPS or a trusted loopback address such as `http://127.0.0.1:5173`.
 
 <details>
 <summary>Develop on the host (pinned runtimes, startup, build and contract checks)</summary>

@@ -3,6 +3,7 @@ from sqlalchemy import (
     CheckConstraint,
     Column,
     DateTime,
+    ForeignKey,
     Index,
     String,
     Table,
@@ -50,3 +51,37 @@ assets = Table(
     Index("assets_category_code", "category", "asset_code", "id"),
     schema="asset_registry",
 )
+
+loans = Table(
+    "loans",
+    Base.metadata,
+    Column("id", Uuid, primary_key=True),
+    Column(
+        "asset_id",
+        Uuid,
+        ForeignKey("asset_registry.assets.id", ondelete="RESTRICT"),
+        nullable=False,
+    ),
+    Column(
+        "borrower_id",
+        Uuid,
+        ForeignKey("asset_registry.users.id", ondelete="RESTRICT"),
+        nullable=False,
+    ),
+    Column(
+        "checked_out_by",
+        Uuid,
+        ForeignKey("asset_registry.users.id", ondelete="RESTRICT"),
+        nullable=False,
+    ),
+    Column("checked_out_at", DateTime(timezone=True), nullable=False),
+    Column("returned_by", Uuid, ForeignKey("asset_registry.users.id", ondelete="RESTRICT")),
+    Column("returned_at", DateTime(timezone=True)),
+    CheckConstraint("uuid_extract_version(id) IS NOT DISTINCT FROM 4"),
+    CheckConstraint("(returned_by IS NULL) = (returned_at IS NULL)"),
+    CheckConstraint("returned_at >= checked_out_at"),
+    Index("loans_active", "asset_id", unique=True, postgresql_where=text("returned_at IS NULL")),
+    schema="asset_registry",
+)
+Index("loans_history", loans.c.checked_out_at.desc(), loans.c.id.desc())
+Index("loans_owner", loans.c.borrower_id, loans.c.checked_out_at.desc(), loans.c.id.desc())

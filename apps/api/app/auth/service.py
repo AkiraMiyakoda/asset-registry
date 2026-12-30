@@ -216,11 +216,19 @@ class AuthService:
             .one_or_none()
         )
 
-    def require(self, conn: Connection, token: str | None, csrf: str | None = None, *, write=False):
+    def require(
+        self,
+        conn: Connection,
+        token: str | None,
+        csrf: str | None = None,
+        *,
+        write=False,
+        verify_csrf=False,
+    ):
         user = self._find_session(conn, token, lock=write)
         if user is None:
             raise Denied(401, "UNAUTHENTICATED")
-        if write:
+        if write or verify_csrf:
             import hmac
 
             expected = self.config.csrf(user["session_id"].bytes)
@@ -271,6 +279,43 @@ class AuthService:
         if scope_for(actor, permission) is Scope.DENY:
             raise Denied(403, "FORBIDDEN")
         return row, actor
+
+    @contextmanager
+    def state_transaction(
+        self, token: str | None, csrf: str | None, permission: Permission
+    ) -> Iterator[tuple[Connection, Principal, Callable[[], None]]]:
+        """No actor-only lock. The state service must lock the entire participant set."""
+        if permission not in {
+            Permission.CHECKOUT,
+            Permission.RETURN,
+            Permission.MAINTENANCE_START,
+            Permission.MAINTENANCE_END,
+            Permission.RETIRE,
+        }:
+            raise Denied(403, "FORBIDDEN")
+        with self.engine.begin() as conn:
+
+            def identify():
+                row = self.require(conn, token, csrf, verify_csrf=True)
+                actor = principal_from(row)
+                if scope_for(actor, permission) is Scope.DENY:
+                    raise Denied(403, "FORBIDDEN")
+                return row["session_id"], row["auth_version"], actor
+
+            initial = identify()
+            active = True
+
+            def recheck() -> None:
+                if not active:
+                    raise RuntimeError("Write scope ended")
+                if identify() != initial:
+                    raise Denied(401, "UNAUTHENTICATED")
+
+            try:
+                yield conn, initial[2], recheck
+                recheck()
+            finally:
+                active = False
 
     @contextmanager
     def authorized_asset_write(
