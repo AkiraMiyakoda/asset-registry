@@ -107,7 +107,10 @@ def observe(send):
                 require(
                     (table, assignment)
                     in {
-                        ("users", "password_hash=%(hash)s"),
+                        (
+                            "users",
+                            "password_hash=%(hash)s, edit_token=%(edit)s, must_change_password=false, temporary_expires_at=NULL",
+                        ),
                         ("users", "auth_version=auth_version+1, updated_at=clock_timestamp()"),
                         ("sessions", "revoked_at=clock_timestamp()"),
                     }
@@ -128,6 +131,21 @@ def observe(send):
         for i in range(result.ntuples):
             xid = result.get_value(i, result.nfields - 2).decode()
             data = json.loads(result.get_value(i, result.nfields - 1))
+            if (
+                ctx.identity_table == "users"
+                and not ctx.identity_insert
+                and "password_hash" in data
+            ):
+                from hashlib import sha256
+
+                require(
+                    result.ntuples == 1
+                    and str(params["id"]) == data["id"]
+                    and str(params["edit"]) == data["edit_token"]
+                    and data["password_hash"] == sha256(params["hash"].encode()).hexdigest()
+                    and data["must_change_password"] is False
+                    and data["temporary_expires_at"] is None
+                )
             if (
                 ctx.identity_table == "sessions"
                 and ctx.identity_insert

@@ -3,7 +3,7 @@ import math
 import secrets
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 from pwdlib.exceptions import UnknownHashError
@@ -25,15 +25,46 @@ GLOBAL_KEY = bytes(32)
 MAX_LIMIT_ROWS = 20_000
 
 
+TERMINAL_VERSION = 2**63 - 1
+
+
+def credential_deadline(user, absolute: datetime) -> datetime:
+    """The caller supplies the absolute deadline of the issuing session."""
+    forced = user["must_change_password"]
+    temporary = user["temporary_expires_at"]
+    ceiling = TERMINAL_VERSION - (2 if forced else 1)
+    if not 0 < user["auth_version"] <= ceiling or forced != (temporary is not None):
+        raise Denied(401, "UNAUTHENTICATED")
+    return min(absolute, temporary) if forced else absolute
+
+
+def business_actor(row) -> Principal:
+    actor = principal_from(row)
+    if row["must_change_password"]:
+        raise Denied(403, "PASSWORD_CHANGE_REQUIRED")
+    return actor
+
+
+def check_deadline(conn: Connection, deadline: datetime, *, code: str = "UNAUTHENTICATED") -> None:
+    if (
+        conn.scalar(text("SELECT clock_timestamp() < :deadline"), {"deadline": deadline})
+        is not True
+    ):
+        raise Denied(401, code)
+
+
 def invalidate_sessions(conn: Connection, user_id: UUID) -> None:
-    """Call inside the transaction changing role, credentials or active status."""
-    conn.execute(
+    """Ordinary changes reserve the terminal version and, if needed, self-service."""
+    result = conn.execute(
         text("""
         UPDATE asset_registry.users SET auth_version=auth_version+1,
-        updated_at=clock_timestamp() WHERE id=:id
+        updated_at=clock_timestamp() WHERE id=:id AND auth_version > 0
+        AND auth_version <= :maximum - CASE WHEN must_change_password THEN 3 ELSE 2 END
     """),
-        {"id": user_id},
+        {"id": user_id, "maximum": TERMINAL_VERSION},
     )
+    if result.rowcount != 1:
+        raise Denied(409, "AUTH_VERSION_LIMIT")
     conn.execute(
         text("""
         UPDATE asset_registry.sessions SET revoked_at=clock_timestamp()
@@ -205,12 +236,16 @@ class AuthService:
             conn.execute(
                 text("""
             SELECT u.id, u.email, u.display_name, u.role, u.is_active, u.auth_version, u.password_hash,
+                   u.edit_token, u.must_change_password, u.temporary_expires_at,
                    s.id AS session_id, s.expires_at
             FROM asset_registry.sessions s JOIN asset_registry.users u ON u.id=s.user_id
             WHERE s.token_digest=:digest AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp()
               AND u.is_active AND u.auth_version=s.auth_version
+              AND u.auth_version BETWEEN 1 AND :maximum - CASE WHEN u.must_change_password THEN 2 ELSE 1 END
+              AND u.must_change_password=(u.temporary_expires_at IS NOT NULL)
+              AND (NOT u.must_change_password OR u.temporary_expires_at>clock_timestamp())
         """),
-                params,
+                {**params, "maximum": TERMINAL_VERSION},
             )
             .mappings()
             .one_or_none()
@@ -243,12 +278,12 @@ class AuthService:
         """Materialize the response under a shared user lock, then check expiry before release."""
         with self.engine.begin() as conn:
             row = self._find_session(conn, token, shared=True)
-            actor = principal_from(row)
+            actor = business_actor(row)
             if scope_for(actor, permission) is Scope.DENY:
                 raise Denied(403, "FORBIDDEN")
             yield conn, actor
             current = self.require(conn, token)
-            if principal_from(current) != actor or current["session_id"] != row["session_id"]:
+            if business_actor(current) != actor or current["session_id"] != row["session_id"]:
                 raise Denied(401, "UNAUTHENTICATED")
 
     @contextmanager
@@ -267,7 +302,7 @@ class AuthService:
             if owner_under_lock is not None:
                 owner = owner_under_lock(conn)
                 # Time can pass while the target row is locked.
-                actor = principal_from(self.require(conn, token, csrf, write=True))
+                actor = business_actor(self.require(conn, token, csrf, write=True))
             authorize(actor, permission, owner_id=owner)
             yield conn, actor
 
@@ -275,7 +310,7 @@ class AuthService:
         self, conn: Connection, token: str | None, csrf: str | None, permission: Permission
     ):
         row = self.require(conn, token, csrf, write=True)
-        actor = principal_from(row)
+        actor = business_actor(row)
         if scope_for(actor, permission) is Scope.DENY:
             raise Denied(403, "FORBIDDEN")
         return row, actor
@@ -297,7 +332,7 @@ class AuthService:
 
             def identify():
                 row = self.require(conn, token, csrf, verify_csrf=True)
-                actor = principal_from(row)
+                actor = business_actor(row)
                 if scope_for(actor, permission) is Scope.DENY:
                     raise Denied(403, "FORBIDDEN")
                 return row["session_id"], row["auth_version"], actor
@@ -373,8 +408,16 @@ class AuthService:
                 if snapshot is not None
                 else None
             )
+            started = now(conn)
+            expires = started + timedelta(hours=12)
+            if current:
+                try:
+                    expires = credential_deadline(current, expires)
+                except Denied:
+                    match = False
             if (
-                match
+                started < expires
+                and match
                 and current
                 and snapshot
                 and current["is_active"]
@@ -385,8 +428,6 @@ class AuthService:
             ):
                 secret = secrets.token_urlsafe(32)
                 session_id = uuid4()
-                started = now(conn)
-                expires = started + timedelta(hours=12)
                 conn.execute(
                     text("""
                     INSERT INTO asset_registry.sessions
@@ -403,6 +444,8 @@ class AuthService:
                     },
                 )
                 audit(conn, "login_succeeded", request_id, current["id"], current["id"])
+                if current["must_change_password"]:
+                    check_deadline(conn, expires, code="INVALID_CREDENTIALS")
                 result = (dict(current, session_id=session_id), expires, secret)
             else:
                 audit(
@@ -464,13 +507,31 @@ class AuthService:
             if error:
                 audit(conn, "password_change_failed", request_id, user["id"], user["id"])
             else:
+                deadline = credential_deadline(user, user["expires_at"])
+                if user["auth_version"] > TERMINAL_VERSION - 2:
+                    raise Denied(409, "AUTH_VERSION_LIMIT")
+                previous = user["edit_token"]
+                replacement = uuid4()
+                while replacement == previous:
+                    replacement = uuid4()
+                check_deadline(conn, deadline)
                 conn.execute(
                     text("""
-                    UPDATE asset_registry.users SET password_hash=:hash WHERE id=:id
+                    UPDATE asset_registry.users SET password_hash=:hash, edit_token=:edit,
+                        must_change_password=false, temporary_expires_at=NULL WHERE id=:id
                 """),
-                    {"hash": new_hash, "id": user["id"]},
+                    {"hash": new_hash, "edit": replacement, "id": user["id"]},
                 )
                 invalidate_sessions(conn, actor.user_id)
-                audit(conn, "password_changed", request_id, user["id"], user["id"])
+                audit(
+                    conn,
+                    "password_changed",
+                    request_id,
+                    user["id"],
+                    user["id"],
+                    {"edit_token_before": str(previous), "edit_token_after": str(replacement)},
+                )
+                # The session is now deliberately revoked. Last statement before commit.
+                check_deadline(conn, deadline)
         if error:
             raise Denied(422, error)
