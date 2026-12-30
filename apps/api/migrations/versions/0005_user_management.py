@@ -1,5 +1,6 @@
 """Preserve historical identities and grant only the user-management columns."""
 
+from hashlib import sha256
 from importlib import import_module
 
 from alembic import op
@@ -40,13 +41,13 @@ def constraints(up: bool) -> None:
         prefix = "ALTER TABLE asset_registry." + table
         op.execute(prefix + " ADD CONSTRAINT m305_expected " + source)
         if not conn.scalar(
-            text("""SELECT count(*)=2 AND bool_and(convalidated)
+            text("""SELECT count(*)=2 AND bool_and(convalidated AND conenforced)
                    AND count(DISTINCT pg_get_constraintdef(oid))=1
                    FROM pg_constraint WHERE conrelid=to_regclass(:relation)
                    AND conname IN (:name,'m305_expected') AND contype='c'"""),
             dict(relation="asset_registry." + table, name=name),
         ):
-            raise RuntimeError("Unexpected source constraint")
+            raise RuntimeError("Unexpected source constraint: " + name)
         op.execute(
             prefix
             + " DROP CONSTRAINT m305_expected, DROP CONSTRAINT "
@@ -58,31 +59,144 @@ def constraints(up: bool) -> None:
         )
 
 
+# 0002–0004 runtime matrix. "*" means table-level access, not a union
+# of current column grants (future columns must not inherit that access).
+ACCESS = {
+    "users": ("*", "", "password_hash auth_version updated_at", False),
+    "sessions": ("*", "*", "revoked_at", False),
+    "assets": (
+        "*",
+        "id asset_code name category manufacturer model serial_number notes",
+        "name category manufacturer model serial_number notes version updated_at status",
+        False,
+    ),
+    "loans": (
+        "*",
+        "id asset_id borrower_id checked_out_by checked_out_at",
+        "returned_by returned_at",
+        False,
+    ),
+    "audit_logs": ("", "*", "", False),
+    "login_limits": ("*", "*", "*", True),
+}
+
+
 def verify(up: bool) -> None:
-    conn = op.get_bind()
-    previous = {"password_hash", "auth_version", "updated_at"}
-    for privilege, columns in (
-        ("INSERT", set(INSERT.split(","))),
-        ("UPDATE", set(UPDATE.split(","))),
+    db = op.get_bind()
+    if db.scalar(
+        text("""SELECT NOT has_schema_privilege('asset_app','asset_registry','USAGE')
+       OR has_schema_privilege('asset_app','asset_registry','CREATE')
+       OR pg_has_role('asset_app','asset_migrator','MEMBER')""")
     ):
-        allowed = (columns if up else set()) | (previous if privilege == "UPDATE" else set())
-        actual = set(
-            conn.scalars(
-                text("""SELECT attname FROM pg_attribute
-        WHERE attrelid='asset_registry.users'::regclass AND attnum>0 AND NOT attisdropped
-        AND has_column_privilege('asset_app',attrelid,attnum,:op)"""),
-                {"op": privilege},
-            )
+        raise RuntimeError("Unexpected runtime schema or owner privileges")
+    for table, (read, create, change, delete) in ACCESS.items():
+        relation = "asset_registry." + table
+        if not db.scalar(
+            text("""SELECT relowner='asset_migrator'::regrole AND relkind='r'
+            FROM pg_class WHERE oid=to_regclass(:rel)"""),
+            dict(rel=relation),
+        ):
+            raise RuntimeError("Unexpected relation owner: " + table)
+        for privilege, spec in (
+            ("SELECT", read),
+            ("INSERT", create),
+            ("UPDATE", change),
+            ("DELETE", "*" if delete else ""),
+            ("TRUNCATE", ""),
+            ("TRIGGER", ""),
+            ("REFERENCES", ""),
+            ("MAINTAIN", ""),
+        ):
+            params = dict(rel=relation, priv=privilege)
+            whole, grantable = db.execute(
+                text("""SELECT
+                has_table_privilege('asset_app',to_regclass(:rel),:priv),
+                has_table_privilege('asset_app',to_regclass(:rel),:priv || ' WITH GRANT OPTION')"""),
+                params,
+            ).one()
+            if whole != (spec == "*") or grantable:
+                raise RuntimeError(f"Unexpected {table} table privilege: {privilege}")
+            if privilege not in ("SELECT", "INSERT", "UPDATE", "REFERENCES"):
+                continue
+            expected = set(spec.split())
+            if table == "users" and up:
+                if privilege == "INSERT":
+                    expected.update(INSERT.split(","))
+                if privilege == "UPDATE":
+                    expected.update(UPDATE.split(","))
+            for column, permitted, delegate in db.execute(
+                text("""SELECT attname,
+                has_column_privilege('asset_app',attrelid,attnum,:priv),
+                has_column_privilege('asset_app',attrelid,attnum,:priv || ' WITH GRANT OPTION')
+                FROM pg_attribute WHERE attrelid=to_regclass(:rel) AND attnum>0 AND NOT attisdropped"""),
+                params,
+            ):
+                if permitted != (whole or column in expected) or delegate:
+                    raise RuntimeError(f"Unexpected {table} column privilege: {privilege}")
+                expected.discard(column)
+            if expected - {"*"}:
+                raise RuntimeError("Missing required column: " + table)
+
+
+def history():
+    # Binary COPY preserves field boundaries, nulls, timestamp precision and bytea.
+    # Keep only a fixed-size digest and count per ordered stream in this process.
+    db = op.get_bind()
+    evidence: dict[str, object] = {}
+    for table in ACCESS:
+        projection = (
+            "*"
+            if table != "users"
+            else "id,email,display_name,role,password_hash,is_active,auth_version,created_at,updated_at"
         )
-        if allowed != actual:
-            raise RuntimeError("Unexpected user column privileges")
+        order = "scope,subject_key" if table == "login_limits" else "id"
+        query = f"COPY (SELECT {projection} FROM asset_registry.{table} ORDER BY {order}) TO STDOUT (FORMAT BINARY)"
+        digest = sha256()
+        driver = db.connection.driver_connection
+        if driver is None:
+            raise RuntimeError("Missing migration connection")
+        with driver.cursor() as cur, cur.copy(query) as stream:
+            for chunk in stream:
+                digest.update(chunk)
+        evidence[table] = (
+            db.scalar(text("SELECT count(*) FROM asset_registry." + table)),
+            digest.digest(),
+        )
+    evidence["revision"] = tuple(
+        db.scalars(text("SELECT version_num FROM migration.alembic_version ORDER BY version_num"))
+    )
+    evidence["references"] = tuple(
+        db.execute(
+            text("""SELECT oid,convalidated,pg_get_constraintdef(oid) FROM pg_constraint
+        WHERE connamespace='asset_registry'::regnamespace AND contype='f' ORDER BY oid""")
+        ).all()
+    )
+    return evidence
+
+
+def verify_version():
+    db = op.get_bind()
+    if db.scalar(
+        text("""SELECT EXISTS(SELECT FROM asset_registry.users
+       WHERE auth_version IS NULL OR auth_version<=0 OR auth_version>=9223372036854775807)""")
+    ):
+        raise RuntimeError("Invalid historical authentication version")
+    if not db.scalar(
+        text("""SELECT convalidated AND conenforced AND contype='c'
+        AND pg_get_expr(conbin,conrelid)='(auth_version > 0)'
+        AND EXISTS(SELECT FROM pg_attribute WHERE attrelid=conrelid AND attname='auth_version'
+           AND attnotnull AND atttypid='bigint'::regtype)
+        FROM pg_constraint WHERE conrelid='asset_registry.users'::regclass
+        AND conname='users_version_positive'""")
+    ):
+        raise RuntimeError("Unexpected users_version_positive definition or validation state")
 
 
 def protect() -> None:
     op.execute(LOCK)
+    verify_version()
     op.execute("""DO $$ BEGIN
-    IF EXISTS (SELECT FROM asset_registry.users WHERE auth_version=9223372036854775807)
-    OR (EXISTS (SELECT FROM asset_registry.users) AND NOT EXISTS(
+    IF (EXISTS (SELECT FROM asset_registry.users) AND NOT EXISTS(
         SELECT FROM asset_registry.users WHERE role='ADMIN' AND is_active)) THEN
         RAISE EXCEPTION 'Administrator maintenance required';
     END IF; END $$""")
@@ -91,6 +205,7 @@ def protect() -> None:
 def upgrade() -> None:
     protect()
     verify(False)
+    before = history()
     constraints(True)
     op.execute("""ALTER TABLE asset_registry.users
         ADD COLUMN edit_token uuid,
@@ -105,6 +220,11 @@ def upgrade() -> None:
       THEN RAISE EXCEPTION 'Duplicate initial tokens'; END IF; END $$""")
     op.execute(f"GRANT INSERT({INSERT}),UPDATE({UPDATE}) ON asset_registry.users TO asset_app")
     verify(True)
+    verify_version()
+    after = history()
+    for name, value in before.items():
+        if after[name] != value:
+            raise RuntimeError("Historical data mismatch: " + name)
 
 
 def downgrade() -> None:

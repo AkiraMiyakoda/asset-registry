@@ -25,14 +25,16 @@ container = {
     'NetworkSettings': {'Ports': {'5432/tcp': [{'HostIp': '127.0.0.1', 'HostPort': '59999' if case == 'port' else port}]}},
 }
 seed_e2e.identity=lambda conn: []
-seed_e2e.ownership=lambda conn: ['admin','member','marker']
+seed_e2e.ownership=lambda conn: ['admin','member','marker',[],{'admin':'token','member':'other'}]
+seed_e2e.auth_receipts.uuid4=MagicMock(side_effect=['admin','token','request','marker'])
+seed_e2e.uuid4=MagicMock(side_effect=['member','other'])
 engine = MagicMock()
 connection=engine.begin.return_value.__enter__.return_value
 connection.scalars.return_value.all.return_value = {
     'missing': [], 'changed': [bytes([1])*32], 'extra': [bytes(32), bytes([1])*32]
 }.get(case,[bytes(32)])
 connection.scalar.return_value=case=='assets'
-with patch.object(seed_e2e.subprocess, 'check_output', side_effect=['a123', json.dumps([container])]),      patch.object(seed_e2e, 'create_database_engine', return_value=engine) as connect,      patch.object(seed_e2e.HASH, 'hash', return_value='mocked-hash'),      patch.object(seed_e2e, 'create_admin', return_value=True) as create:
+with patch.object(seed_e2e.subprocess, 'check_output', side_effect=['a123', json.dumps([container])]),      patch.object(seed_e2e, 'create_database_engine', return_value=engine) as connect,      patch.object(seed_e2e.HASH, 'hash', return_value='mocked-hash'),      patch.object(seed_e2e.auth_receipts, 'create_admin', return_value=True) as create:
     try:
         seed_e2e.main()
     except RuntimeError as exc:

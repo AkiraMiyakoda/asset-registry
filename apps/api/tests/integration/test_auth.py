@@ -24,7 +24,7 @@ from app.auth.service import AuthService, Denied, audit, invalidate_sessions
 from app.cli.bootstrap_admin import create_admin
 from app.main import create_app
 from app.persistence.database import DatabaseSettings, create_database_engine
-from tests import loan_guard
+from tests import auth_receipts, loan_guard
 from tests.integration.operation_ledger import AssetFixture as AssetFixture
 
 ORIGIN = "http://127.0.0.1:5173"
@@ -105,42 +105,32 @@ def owned_auth_data(migrator, password_hash, assets: AssetFixture | None = None)
         # Keep the bootstrap insert and audit inside this setup transaction.
         bootstrap = MagicMock()
         bootstrap.begin.return_value = nullcontext(conn)
-        if not create_admin(bootstrap, EMAIL, "テスト管理者", password_hash):
-            raise RuntimeError("Administrator creation failed")
-        owner = conn.execute(
-            text("SELECT id FROM asset_registry.users WHERE email=:email"), {"email": EMAIL}
-        ).scalar_one()
-        marker = conn.execute(
-            text("""SELECT id FROM asset_registry.audit_logs WHERE target_id=:id
-                AND action='auth.bootstrap_admin' AND target_type='user'"""),
-            {"id": owner},
-        ).scalar_one()
-        # Only seed INSERT evidence, while the initially empty stores remain locked.
-        tokens = {
-            str(owner): conn.scalar(
-                text(
-                    "SELECT details->>'edit_token_after' FROM asset_registry.audit_logs WHERE id=:marker"
-                ),
-                dict(marker=marker),
+        plan: dict = {"writes": []}
+        baseline["identity_plan"] = plan
+        with auth_receipts.recording(plan["writes"]):
+            owner, issued, marker = auth_receipts.initialize(
+                conn, bootstrap, EMAIL, "テスト管理者", password_hash, plan
             )
-        }
-        baseline["fixture_tokens"] = tokens
-        if assets is not None:
-            tokens[str(assets.second)] = str(assets.issue("edit_token"))
-            conn.execute(
-                text("""INSERT INTO asset_registry.users
-                (edit_token,id,email,display_name,role,password_hash,is_active,created_at,updated_at)
-                VALUES(:edit,:id,:email,'二人目','ADMIN',:password,true,now(),now())"""),
-                {
-                    "id": assets.second,
-                    "email": assets.email,
-                    "password": password_hash,
-                    "edit": tokens[str(assets.second)],
-                },
-            )
+            tokens = {str(owner): str(issued)}
+            plan["initial"] = tokens
+            baseline["fixture_tokens"] = tokens
+            if assets is not None:
+                tokens[str(assets.second)] = str(assets.issue("edit_token"))
+                conn.execute(
+                    auth_receipts.fixture_sql("""INSERT INTO asset_registry.users
+                    (edit_token,id,email,display_name,role,password_hash,is_active,created_at,updated_at)
+                    VALUES(:edit,:id,:email,'二人目','ADMIN',:password,true,now(),now())"""),
+                    {
+                        "id": assets.second,
+                        "email": assets.email,
+                        "password": password_hash,
+                        "edit": tokens[str(assets.second)],
+                    },
+                )
     # Only a committed initialization reaches this cleanup scope.
     try:
-        yield owner
+        with auth_receipts.recording(plan["writes"]):
+            yield owner
     finally:
         if assets is not None:
             assets.probe.close()
@@ -154,7 +144,10 @@ def recover_auth(conn, stores, owner, marker, baseline, assets):
     if lock_stores(conn) != stores:
         raise RuntimeError("Authentication fixture ownership lost")
     verify_stores(conn, owner, marker, baseline, assets)
-    loan_guard.check_unmanaged(conn, baseline["fixture_tokens"])
+    plan = baseline["identity_plan"]
+    if plan["initial"] != baseline["fixture_tokens"]:
+        raise RuntimeError("Authentication fixture ownership lost")
+    loan_guard.check_unmanaged(conn, auth_receipts.verify(conn, plan))
     conn.execute(text("DELETE FROM asset_registry.loans"))
     conn.execute(text("DELETE FROM asset_registry.assets"))
     conn.execute(text("DELETE FROM asset_registry.audit_logs"))
@@ -574,7 +567,7 @@ def test_pruning_preserves_current_session(auth_environment, monkeypatch):
 
     with migrator.begin() as conn:
         conn.execute(
-            text("""
+            auth_receipts.fixture_sql("""
             UPDATE asset_registry.sessions SET created_at=now()-interval '2 days',
                expires_at=now()-interval '25 hours' WHERE token_digest=:token
         """),
@@ -645,15 +638,19 @@ def test_disabled_and_expired_session_behavior(auth_environment):
         assert login(client).status_code == 200
         with migrator.begin() as conn:
             conn.execute(
-                text("UPDATE asset_registry.users SET is_active=false, auth_version=auth_version+1")
+                auth_receipts.fixture_sql(
+                    "UPDATE asset_registry.users SET is_active=false, auth_version=auth_version+1"
+                )
             )
         assert client.get("/api/v1/auth/me").status_code == 401
         denied = login(client)
         assert denied.status_code == 401 and denied.json()["code"] == "INVALID_CREDENTIALS"
         with migrator.begin() as conn:
-            conn.execute(text("UPDATE asset_registry.users SET is_active=true"))
             conn.execute(
-                text("""
+                auth_receipts.fixture_sql("UPDATE asset_registry.users SET is_active=true")
+            )
+            conn.execute(
+                auth_receipts.fixture_sql("""
                 UPDATE asset_registry.sessions
                 SET created_at=now()-interval '2 hours', expires_at=now()-interval '1 hour'
             """)
@@ -760,6 +757,7 @@ def test_container_auth_errors_have_safe_correlated_logs(compose, api, auth_envi
     valid_body = json.dumps({"email": EMAIL, "password": OLD}).encode()
     boundary = valid_body.ljust(8192)
     accepted_boundary = api.post(prefix + "/login", content=boundary, headers=raw_headers)
+    auth_receipts.in_container()
     assert accepted_boundary.status_code == 409
     responses.append(accepted_boundary)
     invalid = [
@@ -1020,10 +1018,10 @@ def change_role(conn, user_id, role):
     # M3 will own the role mutation and ADMIN-set constraint.
     lock_users(conn, {user_id})
     conn.execute(
-        text("UPDATE asset_registry.users SET role=:role WHERE id=:id"),
+        auth_receipts.fixture_sql("UPDATE asset_registry.users SET role=:role WHERE id=:id"),
         {"id": user_id, "role": role},
     )
-    invalidate_sessions(conn, user_id)
+    invalidate_sessions(conn.execution_options(t5_setup=True), user_id)
 
 
 def headers_for(client):
@@ -1171,18 +1169,26 @@ def test_mutation_wins_before_authorization(protected_app, mutation):
             if mutation == "role":
                 change_role(conn, user_id, "MEMBER")
             elif mutation == "disable":
-                conn.execute(text("UPDATE asset_registry.users SET is_active=false"))
+                conn.execute(
+                    auth_receipts.fixture_sql("UPDATE asset_registry.users SET is_active=false")
+                )
             elif mutation == "version":
-                conn.execute(text("UPDATE asset_registry.users SET auth_version=auth_version+1"))
+                conn.execute(
+                    auth_receipts.fixture_sql(
+                        "UPDATE asset_registry.users SET auth_version=auth_version+1"
+                    )
+                )
             elif mutation == "expire":
                 conn.execute(
-                    text(
+                    auth_receipts.fixture_sql(
                         "UPDATE asset_registry.sessions SET expires_at=created_at+interval '1 microsecond'"
                     )
                 )
             else:
                 conn.execute(
-                    text("UPDATE asset_registry.sessions SET revoked_at=clock_timestamp()")
+                    auth_receipts.fixture_sql(
+                        "UPDATE asset_registry.sessions SET revoked_at=clock_timestamp()"
+                    )
                 )
             target, future = submit_observed(
                 pool, client.patch, "/api/v1/probe", json={}, headers=headers
@@ -1244,7 +1250,9 @@ def test_protected_read_order(protected_app, mutation, read_first):
         if mutation == "role":
             change_role(conn, uid, "MEMBER")
         elif mutation == "disable":
-            conn.execute(text("UPDATE asset_registry.users SET is_active=false"))
+            conn.execute(
+                auth_receipts.fixture_sql("UPDATE asset_registry.users SET is_active=false")
+            )
 
     def writer():
         if mutation in ("password", "logout"):
@@ -1276,10 +1284,12 @@ def test_protected_read_order(protected_app, mutation, read_first):
                 wait_for_blocked_writer(conn, target)
                 if mutation == "logout":
                     conn.execute(
-                        text("UPDATE asset_registry.sessions SET revoked_at=clock_timestamp()")
+                        auth_receipts.fixture_sql(
+                            "UPDATE asset_registry.sessions SET revoked_at=clock_timestamp()"
+                        )
                     )
                 elif mutation == "password":
-                    invalidate_sessions(conn, uid)
+                    invalidate_sessions(conn.execution_options(t5_setup=True), uid)
                 else:
                     mutate(conn)
             with pytest.raises(Denied) as denied:
@@ -1375,7 +1385,7 @@ def test_expiry_during_resource_wait(protected_app, monkeypatch):
             text("INSERT INTO asset_registry.test_records(owner_id) VALUES (:id)"), {"id": expected}
         )
         conn.execute(
-            text(
+            auth_receipts.fixture_sql(
                 "UPDATE asset_registry.sessions SET expires_at=clock_timestamp()+interval '1 second'"
             )
         )

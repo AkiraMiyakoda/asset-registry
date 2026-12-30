@@ -152,7 +152,7 @@ export const test = base.extend<{ users: Users; sameName: boolean }>({
       },
       ids: () => JSON.parse(owner).slice(0, 2),
       disableMember: () => {
-        reset(false, true);
+        owner = reset(false, true).trim();
       },
       async observe(page, dropAfterCommit) {
         // Browser POSTs only. APIRequestContext setup and blocked mocks do not enter this route.

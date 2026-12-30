@@ -7,6 +7,7 @@ from alembic.operations import Operations
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
+from tests import auth_receipts
 from tests.integration.test_postgres import engine
 
 
@@ -243,11 +244,7 @@ def test_joint_cleanup(schema, phase):
                     details=dict(status="AVAILABLE", version=1),
                 )
             )
-            schema.execute(
-                text("""INSERT INTO asset_registry.sessions
-                SELECT gen_random_uuid(),id,uuid_send(id)||uuid_send(id),1,now(),
-                now()+interval '1 hour',NULL FROM asset_registry.users""")
-            )
+            auth_receipts.fixture_sessions(schema, (owner, assets.second))
             schema.execute(
                 text("""INSERT INTO asset_registry.login_limits VALUES
                 ('login_account',decode(repeat('01',32),'hex'),now(),1,now()+interval '1 hour')""")

@@ -8,7 +8,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import event, text
 
-from tests import seed_e2e
+from tests import auth_receipts, seed_e2e
 from tests.integration.test_auth import AssetFixture, owned_auth_data
 from tests.integration.test_e2e_guard import snapshot
 from tests.integration.test_postgres import engine
@@ -69,7 +69,7 @@ def test_integration_global(compose, phase, bad):
 
 
 @pytest.mark.parametrize("kind", ["integration", "e2e"])
-def test_committed_recovery(compose, monkeypatch, kind):
+def test_committed_recovery(compose, monkeypatch, kind, capsys):
     db = engine("migration")
     try:
         with db.connect() as observer, db.connect() as work:
@@ -104,7 +104,7 @@ def test_committed_recovery(compose, monkeypatch, kind):
                 monkeypatch.setenv("TEST_AUTH_OTHER_PASSWORD", "other password")
                 seed_e2e.main()
                 monkeypatch.delenv("TEST_AUTH_PASSWORD")
-                owner = seed_e2e.ownership(observer)
+                owner = json.loads(capsys.readouterr().out)
                 admin, member = owner[:2]
                 monkeypatch.setenv("TEST_E2E_OWNER", json.dumps(owner))
                 monkeypatch.setenv("TEST_E2E_ASSETS", "{}")
@@ -332,24 +332,35 @@ def test_operation_ownership(compose, kind, case):
             tokens = {str(actor): str(uuid4()), str(fixture.second): str(uuid4())}
             baseline = dict(baseline, fixture_tokens=tokens)
             email = "browser@example.com" if kind == "e2e" else "integration@example.com"
-            c.execute(
-                text("""INSERT INTO asset_registry.users(edit_token,id,email,display_name,role,password_hash,is_active,created_at,updated_at)
-            VALUES (:first_token,:id,:email,'test','ADMIN','fixture',true,now(),now()),
-            (:second_token,:other,'other@example.com','other','MEMBER','fixture',true,now(),now())"""),
-                dict(
-                    id=actor,
-                    email=email,
-                    other=fixture.second,
-                    first_token=tokens[str(actor)],
-                    second_token=tokens[str(fixture.second)],
-                ),
+            req = uuid4()
+            plan = dict(
+                seed=list(map(str, (actor, tokens[str(actor)], req, marker))),
+                initial=tokens,
+                writes=[],
+                outer=str(c.scalar(text("SELECT pg_current_xact_id()::text"))),
             )
-            c.execute(
-                text("""INSERT INTO asset_registry.audit_logs(id,action,target_type,target_id,request_id,occurred_at)
-            VALUES(:marker,'auth.bootstrap_admin','user',:id,gen_random_uuid(),now())"""),
-                dict(marker=marker, id=actor),
-            )
-            owner = [str(actor), str(fixture.second), str(marker), stores, tokens]
+            baseline["identity_plan"] = plan
+            with auth_receipts.recording(plan["writes"]):
+                c.execute(
+                    auth_receipts.fixture_sql("""INSERT INTO asset_registry.users(edit_token,id,email,display_name,role,password_hash,is_active,created_at,updated_at)
+                VALUES (:first_token,:id,:email,'test','ADMIN','fixture',true,now(),now()),
+                (:second_token,:other,'other@example.com','other','MEMBER','fixture',true,now(),now())"""),
+                    dict(
+                        id=actor,
+                        email=email,
+                        other=fixture.second,
+                        first_token=tokens[str(actor)],
+                        second_token=tokens[str(fixture.second)],
+                    ),
+                )
+                c.execution_options(t5_bootstrap=True)
+                c.execute(
+                    auth_receipts.fixture_sql("""INSERT INTO asset_registry.audit_logs(id,action,target_type,target_id,request_id,occurred_at,details)
+                VALUES(:marker,'auth.bootstrap_admin','user',:id,:req,now(),jsonb_build_object('edit_token_after',CAST(:initial AS text)))"""),
+                    dict(marker=marker, id=actor, req=req, initial=tokens[str(actor)]),
+                )
+                owner = [str(actor), str(fixture.second), str(marker), stores, tokens, plan]
+            c.execution_options(t5_bootstrap=False)
             asset = fixture.issue("asset")
             loan = fixture.issue("loan")
             audit = fixture.issue("audit")
@@ -586,6 +597,7 @@ def test_disable_member(compose, monkeypatch, capsys, condition):
                             observer.rollback()
                             writes.clear()
                         seed_e2e.main()
+                        new_evidence = capsys.readouterr().out.strip()
                         after = snapshot(observer)
                         expected = [dict(r._mapping) for r in before[0]]
                         for row in expected:
@@ -609,6 +621,17 @@ def test_disable_member(compose, monkeypatch, capsys, condition):
                     observer.rollback()
                 finally:
                     event.remove(work, "before_cursor_execute", observe)
+            # The rejected corruption has no authority to enter the ledger.
+            if condition in ("admin", "inactive"):
+                with work.begin():
+                    work.execute(
+                        text(
+                            "UPDATE asset_registry.users SET role='MEMBER',is_active=true WHERE id=:id"
+                        ),
+                        dict(id=member),
+                    )
+            if condition in ("normal", "rollback"):
+                monkeypatch.setenv("TEST_E2E_OWNER", new_evidence)
             seed_e2e.main()
     finally:
         db.dispose()

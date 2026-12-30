@@ -5,13 +5,14 @@ import os
 import re
 import subprocess
 from pathlib import Path
+from uuid import uuid4
 
 from sqlalchemy import Engine, text
 
 from app.auth.security import HASH
 from app.auth.service import GLOBAL_KEY
-from app.cli.bootstrap_admin import create_admin
 from app.persistence.database import DatabaseSettings, create_database_engine
+from tests import auth_receipts
 from tests.loan_guard import (
     check_unmanaged,
     identity,
@@ -87,7 +88,7 @@ def ownership(conn):
         or markers[0].target_id != users[0].id
     ):
         raise RuntimeError("Missing E2E owner")
-    return [
+    evidence = [
         users[0].id,
         users[1].id,
         markers[0].id,
@@ -95,10 +96,20 @@ def ownership(conn):
         {r.id: r.edit_token for r in users},
     ]
 
+    if plan := conn.info.get("setup_evidence"):
+        evidence.append(plan)
+    return evidence
+
+
+def server_entries(plan):
+    if not os.environ.get("TEST_WEB_URL"):
+        return []
+    return auth_receipts.container_events(plan["start"])
+
 
 def verify_owner(conn, owner, expected, loans, operations):
     verify_global_limit(conn)
-    if ownership(conn) != owner:
+    if ownership(conn)[:4] != owner[:4]:
         raise RuntimeError("E2E owner changed")
     actual = dict(
         conn.execute(text("SELECT id::text,asset_code FROM asset_registry.assets")).tuples().all()
@@ -122,7 +133,11 @@ def verify_owner(conn, owner, expected, loans, operations):
     ):
         raise RuntimeError("Unexpected business data")
     verify_operations(conn, operations, actual, owner[:2], loans)
-    check_unmanaged(conn, owner[4])
+    if len(owner) != 6:
+        raise RuntimeError("Missing E2E ownership evidence")
+    if owner[4] != owner[5]["initial"]:
+        raise RuntimeError("E2E owner changed")
+    check_unmanaged(conn, auth_receipts.verify(conn, owner[5], server_entries(owner[5])))
 
 
 def cleanup(conn, owner, expected, loans=None, operations=None):
@@ -145,6 +160,35 @@ def cleanup(conn, owner, expected, loans=None, operations=None):
         raise RuntimeError("Missing global limit")
 
 
+def private_plan():
+    directory = Path(os.environ["TEST_PRIVATE_OUTPUT"])
+    if not directory.is_absolute() or directory.stat().st_mode & 0o077 or directory.is_symlink():
+        raise RuntimeError("Unprotected fixture directory")
+    return directory / "browser-plan"
+
+
+def publish(owner):
+    if not os.environ.get("TEST_WEB_URL"):
+        print(json.dumps(owner))
+        return
+    key = str(uuid4())
+    target = private_plan()
+    with target.with_suffix(".new").open("x", encoding="utf-8") as output:
+        os.fchmod(output.fileno(), 0o600)
+        json.dump([key, owner], output)
+    target.with_suffix(".new").replace(target)
+    print(json.dumps([*owner[:2], key]))
+
+
+def receive(ticket):
+    if not os.environ.get("TEST_WEB_URL"):
+        return ticket
+    key, owner = json.loads(private_plan().read_bytes())
+    if ticket != [*owner[:2], key]:
+        raise RuntimeError("Lost scenario evidence")
+    return owner
+
+
 def main():
     port = isolated_port()
     engine = create_database_engine(
@@ -163,7 +207,7 @@ def main():
             if not secret:
                 evidence = (
                     conn,
-                    json.loads(os.environ["TEST_E2E_OWNER"]),
+                    receive(json.loads(os.environ["TEST_E2E_OWNER"])),
                     json.loads(os.environ["TEST_E2E_ASSETS"]),
                     json.loads(os.environ["TEST_E2E_LOANS"]),
                     json.loads(os.environ["TEST_E2E_OPERATIONS"]),
@@ -180,17 +224,19 @@ def main():
                         {"id": member},
                     ):
                         raise RuntimeError("Unexpected member state")
-                    if (
-                        conn.execute(
-                            text(
-                                "UPDATE asset_registry.users SET is_active=false "
-                                "WHERE id=:id AND role='MEMBER' AND is_active"
-                            ),
-                            {"id": member},
-                        ).rowcount
-                        != 1
-                    ):
-                        raise RuntimeError("Unexpected member state")
+                    with auth_receipts.recording(evidence[1][5]["writes"]):
+                        if (
+                            conn.execute(
+                                auth_receipts.fixture_sql(
+                                    "UPDATE asset_registry.users SET is_active=false "
+                                    "WHERE id=:id AND role='MEMBER' AND is_active"
+                                ),
+                                {"id": member},
+                            ).rowcount
+                            != 1
+                        ):
+                            raise RuntimeError("Unexpected member state")
+                    publish(evidence[1])
                 else:
                     cleanup(*evidence)
                 return
@@ -209,22 +255,37 @@ def main():
             # Reuse the CLI on the already locked connection, without a second commit.
             bootstrap = MagicMock(spec=Engine)
             bootstrap.begin.return_value = nullcontext(conn)
-            if not create_admin(bootstrap, "browser@example.com", "検証管理者", HASH.hash(secret)):
-                raise RuntimeError("Could not create the isolated E2E administrator")
-            conn.execute(
-                text("""
-                INSERT INTO asset_registry.users (edit_token,id,email,display_name,role,password_hash,is_active,created_at,updated_at)
-                VALUES (gen_random_uuid(),gen_random_uuid(),'other@example.com',:name,'MEMBER',:hash,true,now(),now())
-            """),
-                {
-                    "hash": HASH.hash(os.environ["TEST_AUTH_OTHER_PASSWORD"]),
-                    "name": "検証管理者"
-                    if os.environ.get("TEST_SAME_NAME") == "yes"
-                    else "別の検証利用者",
-                },
-            )
+            plan: dict = {"writes": []}
+            with auth_receipts.recording(plan["writes"]):
+                actor, initial, log = auth_receipts.initialize(
+                    conn, bootstrap, "browser@example.com", "検証管理者", HASH.hash(secret), plan
+                )
+                other, issued = uuid4(), uuid4()
+                plan["initial"] = {str(actor): str(initial), str(other): str(issued)}
+                conn.execute(
+                    auth_receipts.fixture_sql("""
+                    INSERT INTO asset_registry.users (edit_token,id,email,display_name,role,password_hash,is_active,created_at,updated_at)
+                    VALUES (:edit,:id,'other@example.com',:name,'MEMBER',:hash,true,now(),now())
+                """),
+                    {
+                        "hash": HASH.hash(os.environ["TEST_AUTH_OTHER_PASSWORD"]),
+                        "id": other,
+                        "edit": issued,
+                        "name": "検証管理者"
+                        if os.environ.get("TEST_SAME_NAME") == "yes"
+                        else "別の検証利用者",
+                    },
+                )
             marker = ownership(conn)
-        print(json.dumps(marker))
+            if marker[:3] != [str(actor), str(other), str(log)] or marker[4] != plan["initial"]:
+                raise RuntimeError("E2E issuance mismatch")
+            plan["start"] = int(conn.scalar(text("SELECT pg_current_xact_id()::text")))
+            if not os.environ.get("TEST_WEB_URL"):
+                plan["outer"] = str(plan["start"])
+            marker.append(plan)
+            if not os.environ.get("TEST_WEB_URL"):
+                conn.info["setup_evidence"] = plan
+        publish(marker)
     finally:
         engine.dispose()
 
