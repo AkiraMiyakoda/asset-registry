@@ -1,5 +1,4 @@
 from typing import Annotated
-from urllib.parse import unquote_plus
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Query, Request, Response
@@ -7,8 +6,8 @@ from sqlalchemy import Connection, func, select, true, update
 from sqlalchemy.dialects.postgresql import insert
 
 from app.api.asset_models import (
-    MAX_VERSION,
     AssetCreate,
+    AssetDetail,
     AssetFilter,
     AssetListItem,
     AssetPage,
@@ -26,6 +25,7 @@ from app.api.common import (
     get_service,
     responses,
 )
+from app.api.loans import active, consistent, detail, reserve, validate_query
 from app.auth.authorization import Permission
 from app.auth.service import Denied
 from app.auth.tables import audit_logs
@@ -75,12 +75,7 @@ def page_statement(query: AssetQuery):
     openapi_extra={"security": COOKIE_SECURITY},
 )
 def list_assets(request: Request, query: Annotated[AssetQuery, Query()]) -> AssetPage:
-    try:
-        unquote_plus(request.scope["query_string"].decode("ascii"), errors="strict")
-    except UnicodeError:
-        raise Denied(422, "VALIDATION_ERROR") from None
-    if len(request.query_params.multi_items()) != len(request.query_params):
-        raise Denied(422, "VALIDATION_ERROR")
+    validate_query(request)
     with authorized_read(request, Permission.ASSET_LIST) as (conn, _):
         rows = conn.execute(page_statement(query)).mappings().all()
         return AssetPage(
@@ -97,12 +92,9 @@ def list_assets(request: Request, query: Annotated[AssetQuery, Query()]) -> Asse
     responses=responses(401, 403, 404, 422),
     openapi_extra={"security": COOKIE_SECURITY},
 )
-def get_asset(request: Request, id: UUID) -> AssetResponse:
-    with authorized_read(request, Permission.ASSET_DETAIL) as (conn, _):
-        row = conn.execute(select(assets).where(c.id == id)).mappings().one_or_none()
-        if row is None:
-            raise Denied(404, "NOT_FOUND")
-        return AssetResponse.model_validate(row)
+def get_asset(request: Request, id: UUID) -> AssetDetail:
+    with authorized_read(request, Permission.ASSET_DETAIL) as (conn, actor):
+        return detail(conn, actor, id)
 
 
 def write_scope(request: Request, permission: Permission):
@@ -197,8 +189,10 @@ def update_asset(request: Request, id: UUID, body: AssetPatch) -> AssetResponse:
         }
         if not changes:
             return AssetResponse.model_validate(row)
-        if body.version == MAX_VERSION:
-            raise Denied(409, "ASSET_VERSION_LIMIT")
+        loan = conn.execute(active(id).with_for_update()).one_or_none()
+        recheck()
+        consistent(row["status"], loan is not None)
+        reserve(body.version, row["status"])
         stmt = (
             update(assets)
             .where(c.id == id, c.version == body.version)

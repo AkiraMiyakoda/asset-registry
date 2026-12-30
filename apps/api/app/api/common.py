@@ -186,13 +186,15 @@ async def validation_error(request: Request, error: Exception):
 
     if request.url.path.startswith(API_PREFIX):
         fields = {}
-        if request.url.path.startswith("/api/v1/assets") and isinstance(
-            error, RequestValidationError
-        ):
+        if (
+            request.url.path.startswith("/api/v1/assets")
+            or request.url.path in {"/api/v1/loans", "/api/v1/borrowers"}
+        ) and isinstance(error, RequestValidationError):
             for item in error.errors():
                 loc = item["loc"]
-                if len(loc) == 2 and loc[1] in {
+                if len(loc) >= 2 and loc[1] in {
                     "asset_code",
+                    "borrower_id",
                     "name",
                     "category",
                     "manufacturer",

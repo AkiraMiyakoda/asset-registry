@@ -39,6 +39,8 @@ def prepare_cleanup(conn, monkeypatch):
     seed_e2e.main()
     monkeypatch.delenv("TEST_AUTH_PASSWORD")
     monkeypatch.setenv("TEST_E2E_OWNER", json.dumps(seed_e2e.ownership(conn)))
+    monkeypatch.setenv("TEST_E2E_OPERATIONS", "[]")
+    monkeypatch.setenv("TEST_E2E_LOANS", "{}")
     monkeypatch.setenv("TEST_E2E_ASSETS", "{}")
     conn.execute(text("UPDATE asset_registry.login_limits SET attempts=2 WHERE scope='global'"))
 
@@ -46,7 +48,7 @@ def prepare_cleanup(conn, monkeypatch):
 def snapshot(conn):
     return [
         conn.execute(text(f"SELECT * FROM asset_registry.{table} ORDER BY 1,2")).all()
-        for table in ("users", "audit_logs", "sessions", "assets", "login_limits")
+        for table in ("users", "audit_logs", "sessions", "assets", "loans", "login_limits")
     ]
 
 
@@ -97,6 +99,6 @@ def test_cleanup_rollback_and_retry(isolated, monkeypatch):
     event.remove(conn, "after_cursor_execute", interrupt)
     assert snapshot(conn) == before
     seed_e2e.main()
-    users, audit, sessions, assets, limits = snapshot(conn)
-    assert not (users or audit or sessions or assets)
+    users, audit, sessions, assets, loans, limits = snapshot(conn)
+    assert not (users or audit or sessions or assets or loans)
     assert len(limits) == 1 and limits[0].subject_key == bytes(32) and limits[0].attempts == 0

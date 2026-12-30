@@ -12,6 +12,7 @@ from app.auth.security import HASH
 from app.auth.service import GLOBAL_KEY
 from app.cli.bootstrap_admin import create_admin
 from app.persistence.database import DatabaseSettings, create_database_engine
+from tests.loan_guard import identity, lock_stores, verify_global_limit, verify_operations
 
 
 def isolated_port() -> int:
@@ -80,18 +81,10 @@ def ownership(conn):
         or markers[0].target_id != users[0].id
     ):
         raise RuntimeError("Missing E2E owner")
-    return [users[0].id, users[1].id, markers[0].id]
+    return [users[0].id, users[1].id, markers[0].id, identity(conn)]
 
 
-def verify_global_limit(conn):
-    keys = conn.scalars(
-        text("SELECT subject_key FROM asset_registry.login_limits WHERE scope='global'")
-    ).all()
-    if keys != [GLOBAL_KEY]:
-        raise RuntimeError("Unexpected global limit")
-
-
-def cleanup(conn, owner, expected):
+def cleanup(conn, owner, expected, loans=None, operations=None):
     verify_global_limit(conn)
     if ownership(conn) != owner:
         raise RuntimeError("E2E owner changed")
@@ -108,9 +101,16 @@ def cleanup(conn, owner, expected):
         expected != actual
         or len(created) != len(actual)
         or set(created) != set(actual)
-        or any(actor != owner[0] or target not in actual for _, target, actor in logs)
+        or any(
+            actor
+            not in (owner[:2] if action in ("asset.checked_out", "asset.returned") else owner[:1])
+            or target not in actual
+            for action, target, actor in logs
+        )
     ):
         raise RuntimeError("Unexpected business data")
+    verify_operations(conn, operations, actual, owner[:2], loans)
+    conn.execute(text("DELETE FROM asset_registry.loans"))
     conn.execute(text("DELETE FROM asset_registry.assets"))
     conn.execute(text("DELETE FROM asset_registry.audit_logs"))
     conn.execute(text("DELETE FROM asset_registry.sessions"))
@@ -141,26 +141,26 @@ def main():
     )
     try:
         with engine.begin() as conn:
-            conn.execute(
-                text("""LOCK TABLE asset_registry.assets,asset_registry.audit_logs,
-              asset_registry.users,asset_registry.sessions,asset_registry.login_limits IN ACCESS EXCLUSIVE MODE""")
-            )
+            lock_stores(conn)
             secret = os.environ.get("TEST_AUTH_PASSWORD")
             if not secret:
                 cleanup(
                     conn,
                     json.loads(os.environ["TEST_E2E_OWNER"]),
                     json.loads(os.environ["TEST_E2E_ASSETS"]),
+                    json.loads(os.environ["TEST_E2E_LOANS"]),
+                    json.loads(os.environ["TEST_E2E_OPERATIONS"]),
                 )
                 return
             verify_global_limit(conn)
             if conn.scalar(
-                text("""SELECT EXISTS(SELECT FROM asset_registry.assets)
+                text("""SELECT EXISTS(SELECT FROM asset_registry.loans) OR EXISTS(SELECT FROM asset_registry.assets)
                OR EXISTS(SELECT FROM asset_registry.audit_logs) OR EXISTS(SELECT FROM asset_registry.users)
                OR EXISTS(SELECT FROM asset_registry.sessions)
                OR EXISTS(SELECT FROM asset_registry.login_limits WHERE scope<>'global' OR attempts<>0)""")
             ):
                 raise RuntimeError("Unexpected business data")
+            identity(conn)
             from contextlib import nullcontext
             from unittest.mock import MagicMock
 

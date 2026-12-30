@@ -113,7 +113,7 @@ audit_logs = Table(
     OR (action='auth.bootstrap_admin' AND target_type='user' AND actor_id IS NULL AND target_id IS NOT NULL)
     OR (action IN ('auth.login_failed','auth.login_limited') AND target_type='unknown'
       AND actor_id IS NULL AND target_id IS NULL)
-    OR (action IN ('asset.created','asset.updated') AND target_type='asset'
+    OR (action IN ('asset.created','asset.updated','asset.checked_out','asset.returned','asset.maintenance_started','asset.maintenance_ended','asset.retired') AND target_type='asset'
       AND actor_id IS NOT NULL AND target_id IS NOT NULL)""",
         name="audit_logs_operation",
     ),

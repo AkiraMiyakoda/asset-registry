@@ -36,14 +36,13 @@ def test_columns_and_constraints(schema):
             }:
                 for op, allowed in [
                     ("INSERT", editable | {"id", "asset_code"}),
-                    ("UPDATE", editable | {"version", "updated_at"}),
+                    ("UPDATE", editable | {"version", "updated_at", "status"}),
                 ]:
                     assert conn.scalar(
                         text("SELECT has_column_privilege('asset_registry.assets',:col,:op)"),
                         {"col": col, "op": op},
                     ) is (col in allowed)
             for sql in [
-                "UPDATE asset_registry.assets SET status='AVAILABLE'",
                 "UPDATE asset_registry.assets SET asset_code='B'",
                 "INSERT INTO asset_registry.assets(status) VALUES('AVAILABLE')",
                 "DELETE FROM asset_registry.assets",
@@ -78,6 +77,12 @@ def test_columns_and_constraints(schema):
 def test_audit_matrix_and_migration(schema):
     migration = import_module("migrations.versions.0003_assets")
     with Operations.context(MigrationContext.configure(schema)):
+        import_module("migrations.versions.0004_loans").downgrade()
+        assert not schema.scalar(
+            text(
+                "SELECT has_column_privilege('asset_app','asset_registry.assets','status','UPDATE')"
+            )
+        )
         migration.downgrade()
         user = uuid4()
         schema.execute(
@@ -174,7 +179,7 @@ def test_joint_cleanup(schema, phase):
     def snapshot():
         return [
             schema.execute(text("SELECT * FROM asset_registry." + table + " ORDER BY 1,2")).all()
-            for table in ("assets", "audit_logs", "users", "sessions", "login_limits")
+            for table in ("assets", "audit_logs", "users", "sessions", "login_limits", "loans")
         ]
 
     db = MagicMock()
@@ -193,7 +198,9 @@ def test_joint_cleanup(schema, phase):
 
     try:
         with owned_auth_data(db, "fixture", assets) as owner:
-            key = assets.issue()
+            key = assets.issue("asset")
+            audit_id = assets.issue("audit")
+            request = uuid4()
             schema.execute(
                 text("""INSERT INTO asset_registry.assets(id,asset_code,name,category)
                 VALUES(:key,'TEST','fixture','fixture')"""),
@@ -201,13 +208,25 @@ def test_joint_cleanup(schema, phase):
             )
             schema.execute(
                 text("""INSERT INTO asset_registry.audit_logs
-                (id,actor_id,action,target_type,target_id,request_id,occurred_at)
-                VALUES(:id,:actor,'asset.created','asset',:target,gen_random_uuid(),now())"""),
+                (id,actor_id,action,target_type,target_id,request_id,occurred_at,details)
+                VALUES(:id,:actor,'asset.created','asset',:target,:request,now(),jsonb_build_object('status','AVAILABLE','version',1))"""),
                 {
-                    "id": assets.issue(),
+                    "id": audit_id,
+                    "request": request,
                     "actor": owner,
                     "target": uuid4() if phase == "audit" else key,
                 },
+            )
+            assets.operations.append(
+                dict(
+                    outcome="confirmed",
+                    action="asset.created",
+                    asset=str(key),
+                    actor=str(owner),
+                    request=str(request),
+                    audit=str(audit_id),
+                    details=dict(status="AVAILABLE", version=1),
+                )
             )
             schema.execute(
                 text("""INSERT INTO asset_registry.sessions
@@ -251,7 +270,132 @@ def test_joint_cleanup(schema, phase):
     finally:
         if event.contains(schema, "before_cursor_execute", guard):
             event.remove(schema, "before_cursor_execute", guard)
-    if len(deletes) != (5 if phase in ("normal", "late") else 0):
+    if len(deletes) != (6 if phase in ("normal", "late") else 0):
         pytest.fail("unexpected cleanup attempts")
     if snapshot() != (initial if phase == "normal" else prepared):
         pytest.fail("partial cleanup or unexpected data loss")
+
+
+def test_loan_schema(schema):
+    c = schema
+    migration = import_module("migrations.versions.0004_loans")
+    with Operations.context(MigrationContext.configure(c)):
+        migration.downgrade()
+        c.execute(
+            text("""INSERT INTO asset_registry.users(id,email,display_name,role,password_hash,is_active,created_at,updated_at)
+        VALUES(gen_random_uuid(),'loan@example.com','test','MEMBER','fixture',true,now(),now())""")
+        )
+        c.execute(
+            text("""INSERT INTO asset_registry.assets(id,asset_code,name,category)
+          VALUES(gen_random_uuid(),'A','asset','test')""")
+        )
+        for status in ("ON_LOAN", "MAINTENANCE"):
+            with c.begin_nested() as bad:
+                c.execute(
+                    text("UPDATE asset_registry.assets SET status=:s,version=9007199254740991"),
+                    {"s": status},
+                )
+                with pytest.raises(DBAPIError, match="Incompatible asset state"), c.begin_nested():
+                    migration.upgrade()
+                assert c.scalar(text("SELECT to_regclass('asset_registry.loans')")) is None
+                bad.rollback()
+
+        def snapshot():
+            return [
+                c.execute(text("SELECT * FROM asset_registry." + t)).all()
+                for t in ("assets", "users", "sessions", "audit_logs", "login_limits")
+            ]
+
+        before = snapshot()
+        migration.upgrade()
+        assert snapshot() == before
+        for op in ("INSERT", "UPDATE", "DELETE", "TRUNCATE"):
+            assert not c.scalar(
+                text("SELECT has_table_privilege('asset_app','asset_registry.loans',:op)"),
+                {"op": op},
+            )
+        create = {"id", "asset_id", "borrower_id", "checked_out_by", "checked_out_at"}
+        finish = {"returned_by", "returned_at"}
+        for col in create | finish:
+            for op, allowed in [
+                ("INSERT", create),
+                ("UPDATE", finish),
+                ("SELECT", create | finish),
+            ]:
+                assert c.scalar(
+                    text(
+                        "SELECT has_column_privilege('asset_app','asset_registry.loans',:col,:op)"
+                    ),
+                    {"col": col, "op": op},
+                ) is (col in allowed)
+        for name in (
+            "checked_out",
+            "returned",
+            "maintenance_started",
+            "maintenance_ended",
+            "retired",
+            "unknown",
+        ):
+            uid = c.scalar(text("SELECT id FROM asset_registry.users"))
+            with c.begin_nested() as check:
+
+                def audit(actor, target, kind):
+                    c.execute(
+                        text("""INSERT INTO asset_registry.audit_logs(id,action,target_type,target_id,actor_id,request_id,occurred_at)
+                    VALUES(gen_random_uuid(),:action,:kind,:target,:actor,gen_random_uuid(),now())"""),
+                        dict(action="asset." + name, kind=kind, target=target, actor=actor),
+                    )
+
+                for args in [
+                    (None, uuid4(), "asset"),
+                    (uid, None, "asset"),
+                    (uid, uuid4(), "user"),
+                ]:
+                    with pytest.raises(DBAPIError), c.begin_nested():
+                        audit(*args)
+                if name == "unknown":
+                    with pytest.raises(DBAPIError), c.begin_nested():
+                        audit(uid, uuid4(), "asset")
+                else:
+                    audit(uid, uuid4(), "asset")
+                    with pytest.raises(DBAPIError), c.begin_nested():
+                        migration.downgrade()
+                check.rollback()
+        with c.begin_nested() as broken:
+            c.execute(text("UPDATE asset_registry.assets SET status='ON_LOAN'"))
+            with pytest.raises(DBAPIError, match="Loan data exists"), c.begin_nested():
+                migration.downgrade()
+            broken.rollback()
+        sql = """INSERT INTO asset_registry.loans SELECT gen_random_uuid(),a.id,u.id,u.id,now(),NULL,NULL
+                FROM asset_registry.users u CROSS JOIN asset_registry.assets a"""
+        c.execute(text(sql))
+        with pytest.raises(DBAPIError), c.begin_nested():
+            c.execute(text(sql))
+        for change in [
+            "returned_by=borrower_id",
+            "returned_at=now()",
+            "returned_by=borrower_id,returned_at=now()-interval '1 second'",
+            "id='00000000-0000-0000-0000-000000000000'",
+            "borrower_id=gen_random_uuid()",
+            "asset_id=gen_random_uuid()",
+            "checked_out_by=gen_random_uuid()",
+            "returned_by=gen_random_uuid(),returned_at=now()",
+        ]:
+            with pytest.raises(DBAPIError), c.begin_nested():
+                c.execute(text("UPDATE asset_registry.loans SET " + change))
+        for table in ("users", "assets"):
+            with pytest.raises(DBAPIError), c.begin_nested():
+                c.execute(text("DELETE FROM asset_registry." + table))
+        for i in range(2):
+            if i:
+                c.execute(text(sql))
+            c.execute(
+                text(
+                    "UPDATE asset_registry.loans SET returned_by=borrower_id,returned_at=checked_out_at"
+                )
+            )
+        assert c.scalar(text("SELECT count(*) FROM asset_registry.loans")) == 2
+        with pytest.raises(DBAPIError), c.begin_nested():
+            c.execute(text("INSERT INTO asset_registry.loans SELECT * FROM asset_registry.loans"))
+        with pytest.raises(DBAPIError, match="Loan data exists"), c.begin_nested():
+            migration.downgrade()

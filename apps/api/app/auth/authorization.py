@@ -134,11 +134,13 @@ def history_owner(actor: Principal) -> UUID | None:
     raise Denied(403, "FORBIDDEN")
 
 
-def lock_users(conn: Connection, user_ids: set[UUID]) -> None:
+def lock_users(conn: Connection, user_ids: set[UUID]) -> set[UUID]:
     """Lock the complete set before require(write=True) in multi-user transactions."""
-    conn.execute(
-        text("""
+    return set(
+        conn.scalars(
+            text("""
         SELECT id FROM asset_registry.users WHERE id = ANY(:ids) ORDER BY id FOR UPDATE
     """),
-        {"ids": list(user_ids)},
-    ).all()
+            {"ids": list(user_ids)},
+        )
+    )

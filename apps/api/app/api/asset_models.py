@@ -122,3 +122,81 @@ class AssetPage(BaseModel):
     total: int
     page: int
     page_size: int
+
+
+class StateInput(Input):
+    version: Version
+
+
+class CheckoutInput(StateInput):
+    borrower_id: Annotated[UUID, Field(strict=False)] | SkipJsonSchema[None] = Field(
+        default_factory=lambda: None
+    )
+
+    @model_validator(mode="after")
+    def nonnull(self) -> Self:
+        if "borrower_id" in self.model_fields_set and self.borrower_id is None:
+            raise ValueError
+        return self
+
+
+class StateResult(BaseModel):
+    id: UUID
+    status: Status
+    version: Version
+    updated_at: datetime
+
+
+class Borrower(BaseModel):
+    id: UUID
+    display_name: str
+
+
+class AdminLoan(BaseModel):
+    borrower: Borrower
+    checked_out_at: datetime
+
+
+class MemberLoan(BaseModel):
+    is_mine: bool
+
+
+class AssetDetail(AssetResponse):
+    current_loan: AdminLoan | MemberLoan | None
+
+
+class HistoryAsset(BaseModel):
+    id: UUID
+    asset_code: str
+    name: str
+
+
+class HistoryItem(BaseModel):
+    id: UUID
+    asset: HistoryAsset
+    checked_out_at: datetime
+    returned_at: datetime | None
+
+
+class AdminHistory(HistoryItem):
+    borrower: Borrower
+
+
+class MemberHistory(HistoryItem):
+    borrower: Literal["SELF"]
+
+
+class PageQuery(Input):
+    page: Annotated[int, Field(ge=1, le=2147483647), BeforeValidator(decimal)] = 1
+    page_size: Annotated[int, Field(ge=1, le=100), BeforeValidator(decimal)] = 20
+
+
+class BorrowerQuery(PageQuery):
+    q: Category | SkipJsonSchema[None] = Field(default_factory=lambda: None)
+
+
+class Page[T](BaseModel):
+    items: list[T]
+    total: int = Field(ge=0)
+    page: int = Field(ge=1, le=2147483647)
+    page_size: int = Field(ge=1, le=100)

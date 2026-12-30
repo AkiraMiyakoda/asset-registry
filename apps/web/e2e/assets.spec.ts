@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { test } from './fixture';
+import { test, type Users } from './fixture';
 
 const path = '/api/v1/assets';
 const list = '#/assets';
@@ -30,7 +30,7 @@ function observe(page: Page) {
   });
   return requests;
 }
-async function seed(page: Page, assets: Record<string, string>, count: number) {
+async function seed(page: Page, users: Users, count: number) {
   const { csrf_token } = await (
     await page.request.get('/api/v1/auth/csrf')
   ).json();
@@ -43,6 +43,10 @@ async function seed(page: Page, assets: Record<string, string>, count: number) {
     'USB-C ドック',
   ];
   for (let i = 1; i <= count; i++) {
+    const finish = users.begin('asset.created', {
+      status: 'AVAILABLE',
+      version: 1,
+    });
     const r = await page.request.post(path, {
       headers: {
         Origin: new URL(page.url()).origin,
@@ -62,8 +66,7 @@ async function seed(page: Page, assets: Record<string, string>, count: number) {
       },
     });
     expect(r.status()).toBe(201);
-    const row = await r.json();
-    assets[row.id] = row.asset_code;
+    await finish(r);
   }
 }
 
@@ -79,13 +82,17 @@ test('registration, detail, concurrent edit and explicit re-edit', async ({
   await page.getByLabel('カテゴリ', { exact: true }).fill('端末');
   await page.getByLabel('備考', { exact: true }).fill('会議室 A\n共用');
   await page.getByLabel('メーカー', { exact: true }).fill('架空製作所');
+  const register = users.begin('asset.created', {
+    status: 'AVAILABLE',
+    version: 1,
+  });
   const created = page.waitForResponse(
     (r) =>
       r.request().method() === 'POST' && new URL(r.url()).pathname === path,
   );
   await page.getByRole('button', { name: '保存' }).click();
   const row = await (await created).json();
-  users.assets[row.id] = row.asset_code;
+  await register(await created);
   await expect(page.getByText('PC-010')).toBeVisible();
   const second = await context.newPage();
   await second.goto('/' + list + '/' + row.id + '/edit');
@@ -95,11 +102,35 @@ test('registration, detail, concurrent edit and explicit re-edit', async ({
   await page.getByRole('link', { name: '編集' }).click();
   await page.getByLabel('カテゴリ', { exact: true }).fill('PC');
   await page.getByLabel('メーカー', { exact: true }).fill('—');
+  const edit = users.begin(
+    'asset.updated',
+    {
+      previous_version: 1,
+      new_version: 2,
+      changed_fields: ['category', 'manufacturer'],
+    },
+    row.id,
+  );
+  const edited = page.waitForResponse((r) => r.request().method() === 'PATCH');
   await page.getByRole('button', { name: '保存' }).click();
+  await edit(await edited);
   await expect(page.getByText('PC', { exact: true })).toBeVisible();
   await second.getByLabel('資産名', { exact: true }).fill('訂正した端末');
   await second.getByLabel('メーカー', { exact: true }).fill('　');
+  const conflict = users.begin(
+    'asset.updated',
+    {
+      previous_version: 1,
+      new_version: 2,
+      changed_fields: ['manufacturer', 'name'],
+    },
+    row.id,
+  );
+  const refused = second.waitForResponse(
+    (r) => r.request().method() === 'PATCH',
+  );
   await second.getByRole('button', { name: '保存' }).click();
+  await conflict(await refused);
   await second.getByRole('button', { name: '最新の内容を取得' }).click();
   await expect(
     second.getByRole('cell', { name: '「PC」', exact: true }),
@@ -115,6 +146,15 @@ test('registration, detail, concurrent edit and explicit re-edit', async ({
   await expect(second.getByLabel('カテゴリ', { exact: true })).toHaveValue(
     'PC',
   );
+  const reedit = users.begin(
+    'asset.updated',
+    {
+      previous_version: 2,
+      new_version: 3,
+      changed_fields: ['manufacturer', 'name'],
+    },
+    row.id,
+  );
   const updated = second.waitForResponse(
     (r) =>
       r.request().method() === 'PATCH' &&
@@ -122,6 +162,7 @@ test('registration, detail, concurrent edit and explicit re-edit', async ({
   );
   await second.getByRole('button', { name: '保存' }).click();
   const saved = await updated;
+  await reedit(saved);
   expect(saved.request().postDataJSON().manufacturer).toBeNull();
   expect((await saved.json()).manufacturer).toBeNull();
   await expect(
@@ -134,7 +175,7 @@ test('filters, pagination, history, restoration, keyboard and narrow layout', as
   users,
 }) => {
   await login(page, users.password);
-  await seed(page, users.assets, 23);
+  await seed(page, users, 23);
   await page.setViewportSize({ width: 1280, height: 856 });
   const urls = observe(page);
   await page.reload();
@@ -196,7 +237,7 @@ for (const member of [true, false]) {
       (member ? 'account switch' : 'same user login'),
     async ({ page, users, context }) => {
       await login(page, users.password);
-      await seed(page, users.assets, 1);
+      await seed(page, users, 1);
       await page.getByRole('searchbox').fill('old-condition');
       await page.getByRole('button', { name: '検索', exact: true }).click();
       await expect(
@@ -256,7 +297,7 @@ test('persisted lifecycle events hold requests until confirmation and discard a 
   users,
 }) => {
   await login(page, users.password);
-  await seed(page, users.assets, 1);
+  await seed(page, users, 1);
   const urls = observe(page);
   await page.goto('/#/assets?q=unverified');
   await expect(page.getByText('EQ-001')).toBeVisible();
@@ -382,7 +423,7 @@ for (const status of [401, 503]) {
     'restoration final identity response ' + status,
     async ({ page, users }) => {
       await login(page, users.password);
-      await seed(page, users.assets, 1);
+      await seed(page, users, 1);
       await page.getByRole('searchbox').fill('EQ-001');
       await page.getByRole('button', { name: '検索', exact: true }).click();
       await expect(page.getByText('EQ-001')).toBeVisible();
@@ -460,7 +501,7 @@ test('dashboard counts, fresh filter requests, history and keyboard on both role
     '0件',
     '0件',
   ]);
-  await seed(page, users.assets, 6);
+  await seed(page, users, 6);
   await page.reload();
   await expect(total).toContainText('6件');
   if (process.env.TEST_CAPTURE_DIR)
@@ -582,7 +623,7 @@ test('a late dashboard cannot restore counts after another tab changes user', as
     window.dispatchEvent(new PageTransitionEvent('pageshow'));
   });
   await expect(page.locator('body')).toHaveAttribute('data-dashboard', 'held');
-  await seed(other, users.assets, 1);
+  await seed(other, users, 1);
   await other.getByRole('button', { name: 'ログアウト' }).click();
   await expect(page.getByRole('heading', { name: 'ログイン' })).toBeVisible();
   await login(other, users.other, true, false);
@@ -605,4 +646,25 @@ test('a late dashboard cannot restore counts after another tab changes user', as
   );
   await expect(total).toContainText('1件');
   await expect(page.getByText('資産はまだ登録されていません。')).toHaveCount(0);
+});
+
+test('fixture reconciles confirmed state operations through API responses', async ({
+  page,
+  users,
+}) => {
+  await login(page, users.password);
+  await seed(page, users, 1);
+  const asset = Object.keys(users.assets)[0];
+  if (!asset) throw new Error('Missing fixture asset');
+  for (const op of [
+    'checkout',
+    'return',
+    'start-maintenance',
+    'end-maintenance',
+    'retire',
+  ] as const)
+    await users.transition(page, asset, op);
+  expect(
+    (await (await page.request.get(path + '/' + asset)).json()).status,
+  ).toBe('RETIRED');
 });

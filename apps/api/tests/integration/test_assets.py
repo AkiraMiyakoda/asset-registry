@@ -29,8 +29,9 @@ OTHER = "second@example.com"
 @pytest.fixture
 def stores(compose, monkeypatch, tmp_path):
     assets = AssetFixture(OTHER)
-    monkeypatch.setattr(routes, "uuid4", assets.issue)
+    assets.install(monkeypatch)
     with isolated_environment(monkeypatch, tmp_path, assets) as (_, db):
+        db.ledger = assets
         yield db
 
 
@@ -47,6 +48,7 @@ def browser(second=False):
         client.headers["X-CSRF-Token"] = client.get("/api/v1/auth/csrf").json()["csrf_token"]
         for _ in range(2):
             assert client.get("/api/v1/auth/me").json() == r.json()
+        setattr(client, "fixture_actor", r.json()["user"]["id"])
         yield client, r.json()["session_epoch"]
 
 
@@ -120,23 +122,24 @@ def test_assets(stores):
             total=2, page=2147483647, page_size=100, items=[]
         )
         for status in ("ON_LOAN", "MAINTENANCE", "RETIRED"):
+            if status == "ON_LOAN":
+                assert operate(stores, a, url, "checkout", 2).status_code == 200
+            limit = MAX_VERSION - int(status != "RETIRED")
             with stores.begin() as conn:
                 conn.execute(
                     text("UPDATE asset_registry.assets SET status=:status,version=:v WHERE id=:id"),
-                    dict(status=status, v=MAX_VERSION - 1, id=obj["id"]),
+                    dict(status=status, v=limit - 1, id=obj["id"]),
                 )
             assert (
-                a.patch(url, json={"name": status, "version": MAX_VERSION - 1}).json()["version"]
-                == MAX_VERSION
+                a.patch(url, json={"name": status, "version": limit - 1}).json()["version"] == limit
             )
+            assert a.patch(url, json={"name": status, "version": limit}).json()["status"] == status
             assert (
-                a.patch(url, json={"name": status, "version": MAX_VERSION}).json()["status"]
-                == status
-            )
-            assert (
-                a.patch(url, json={"name": "change", "version": MAX_VERSION}).json()["code"]
+                a.patch(url, json={"name": "change", "version": limit}).json()["code"]
                 == "ASSET_VERSION_LIMIT"
             )
+            if status == "ON_LOAN":
+                assert operate(stores, a, url, "return", limit).status_code == 200
         assert a.post(PATH, json=BODY).json()["code"] == "ASSET_CODE_EXISTS"
         with stores.begin() as conn:
             conn.execute(
@@ -241,7 +244,7 @@ def test_concurrency(stores, monkeypatch):
 
             def hold(*args):
                 original(*args)
-                assert len(winner) == 2
+                assert len(winner) == (2 if operation == "create" else 3)
                 reached.set()
                 if not release.wait(8):
                     pytest.fail("Wait observation timed out")
@@ -286,7 +289,7 @@ def test_concurrency(stores, monkeypatch):
             assert conflict.json()["code"] == (
                 "ASSET_CODE_EXISTS" if operation == "create" else "ASSET_VERSION_CONFLICT"
             )
-            assert len(winner) == 3 and len(set(winner)) == 1
+            assert len(winner) == (3 if operation == "create" else 4) and len(set(winner)) == 1
             assert len(waiter) == 2 and len(set(waiter)) == 1
             assert winner[0][2] != waiter[0][2]
             if operation == "create":
@@ -305,7 +308,7 @@ def test_final_recheck_and_audit_rollback(stores, monkeypatch):
         before = client.get(url).json()
         service = client.app.state.auth
         real = service.require
-        for step, noop in [(2, False), (3, False), (3, True)]:
+        for step, noop in [(2, False), (3, False), (4, False), (3, True)]:
             calls = []
 
             def changed(*args, **kwargs):
@@ -405,7 +408,12 @@ def test_dashboard_snapshot(stores, caplog):
             result = admin.post(PATH, json=BODY | {"asset_code": f"TEST-{i}"})
             assert result.status_code == 201
             asset = result.json()
-            if status != "AVAILABLE":
+            if status == "ON_LOAN":
+                assert (
+                    operate(stores, admin, result.headers["location"], "checkout", 1).status_code
+                    == 200
+                )
+            elif status != "AVAILABLE":
                 with stores.begin() as conn:
                     conn.execute(
                         text("UPDATE asset_registry.assets SET status=:status WHERE id=:id"),
@@ -434,7 +442,11 @@ def test_dashboard_snapshot(stores, caplog):
             )
         with browser(True) as (member, _):
             check(member)
-        assert len(records(stores)) == 6
+        assert sorted(r["action"] for r in records(stores)) == [
+            "asset.checked_out",
+            *(["asset.created"] * 5),
+            "asset.updated",
+        ]
 
 
 def test_dashboard_rejects_missing_and_revoked_sessions(stores):
@@ -448,3 +460,34 @@ def test_dashboard_rejects_missing_and_revoked_sessions(stores):
             assert r.status_code == 401 and "by_status" not in r.json()
             assert r.json()["request_id"] == r.headers["x-request-id"]
             assert r.headers["cache-control"] == "no-store" and epoch not in r.text
+
+
+def operate(db, client, url, op, version, **extra):
+    actor = client.get("/api/v1/auth/me").json()["user"]["id"]
+    result = client.post(url + "/" + op, json={"version": version, **extra})
+    if result.status_code == 200:
+        remember(db, client, url, op, actor, result, extra.get("borrower_id", actor))
+    return result
+
+
+def remember(db, client, url, op, actor, result, borrower):
+    asset = url.rsplit("/", 1)[1]
+    request = result.headers["x-request-id"]
+    ledger = db.ledger.loans
+    if op == "checkout":
+        history = client.get("/api/v1/loans?page_size=100").json()["items"]
+        (key,) = [
+            h["id"] for h in history if h["asset"]["id"] == asset and h["returned_at"] is None
+        ]
+        assert key in db.ledger.issued["loan"] and key not in ledger
+        ledger[key] = dict(
+            asset=asset,
+            borrower=borrower,
+            actor=actor,
+            returned=None,
+            checkout_request=request,
+            return_request=None,
+        )
+    elif op == "return":
+        (entry,) = [r for r in ledger.values() if r["asset"] == asset and r["returned"] is None]
+        entry.update(returned=actor, return_request=request)

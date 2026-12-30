@@ -51,6 +51,9 @@ def exercise(client):
     expected = {}
     for code, response in [
         (200, client.get(path, params={"q": marker})),
+        (403, client.get("/api/v1/borrowers", params={"q": marker})),
+        (200, client.get("/api/v1/loans")),
+        (422, client.get("/api/v1/loans", params={"q": marker})),
         (422, client.get(path, params={"q": marker, "page": 0})),
         (
             403,
@@ -63,7 +66,11 @@ def exercise(client):
         ),
     ]:
         assert response.status_code == code
-        expected[response.headers["x-request-id"]] = (response.request.method, code)
+        expected[response.headers["x-request-id"]] = (
+            response.request.method,
+            code,
+            response.request.url.path,
+        )
     return expected, [
         marker,
         quote(marker),
@@ -85,8 +92,8 @@ def verify(streams, expected, private):
             if '"api_request"' in line:
                 item = json.loads(line[line.index("{") :])
                 if item["request_id"] in expected:
-                    assert item["route"] == "/api/v1/assets" and item["elapsed_ms"] >= 0
-                    observed[item["request_id"]] = (item["method"], item["status"])
+                    assert item["elapsed_ms"] >= 0
+                    observed[item["request_id"]] = (item["method"], item["status"], item["route"])
     assert expected == observed
 
 
