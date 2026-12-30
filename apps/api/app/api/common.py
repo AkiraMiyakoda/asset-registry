@@ -39,6 +39,11 @@ class ErrorBody(BaseModel):
 
 
 MESSAGES = {
+    "EMAIL_EXISTS": "このメールアドレスは登録済みです。",
+    "EDIT_TOKEN_CONFLICT": "変更されています。再取得してください。",
+    "AUTH_VERSION_LIMIT": "認証版の上限です。管理者に保守を依頼してください。",
+    "ACTIVE_LOANS": "貸出中のため無効化できません。",
+    "LAST_ADMIN": "通常利用可能な管理者が必要です。",
     "ASSET_CODE_EXISTS": "この管理番号は登録済みです。",
     "ASSET_VERSION_LIMIT": "更新可能な版の上限に達しました。",
     "ASSET_VERSION_CONFLICT": "変更されています。再取得してください。",
@@ -187,7 +192,7 @@ async def validation_error(request: Request, error: Exception):
     if request.url.path.startswith(API_PREFIX):
         fields = {}
         if (
-            request.url.path.startswith("/api/v1/assets")
+            request.url.path.startswith(("/api/v1/assets", "/api/v1/users"))
             or request.url.path in {"/api/v1/loans", "/api/v1/borrowers"}
         ) and isinstance(error, RequestValidationError):
             for item in error.errors():

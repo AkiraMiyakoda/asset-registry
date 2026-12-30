@@ -112,6 +112,19 @@ class AuthService:
             HASH.verify(password, self.hashes.dummy)
             return False
 
+    def hash_temporary(
+        self, actor_id: UUID, peer: bytes, request_id: UUID, raw: str, previous: str | None
+    ) -> str:
+        """Reserve independently, then compare and hash in one slot outside the transaction."""
+        self._reserve("management", actor_id.bytes, peer, request_id)
+
+        def compute() -> str:
+            if previous is not None and self._verify(raw, previous):
+                raise Denied(409, "CONFLICT")
+            return HASH.hash(raw)
+
+        return self.hashes.run(compute)
+
     def _reserve(self, operation: str, account: bytes, peer: bytes, request_id: UUID) -> None:
         fields = [
             ("global", GLOBAL_KEY, 300, 60),
