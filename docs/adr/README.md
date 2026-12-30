@@ -31,3 +31,9 @@
 - [ADR-0017 貸出データモデル・状態整合性・版・DB権限](0017-loan-model.md)
 - [ADR-0018 複数ユーザー取引・ロック順序・失効と再確認](0018-loan-transactions.md)
 - [ADR-0019 貸出API・情報開示・業務監査](0019-loan-api-audit.md)
+- [ADR-0020 ユーザーの編集競合・移行・列権限](0020-user-edit-token.md)
+- [ADR-0021 通常利用可能なADMINの維持と管理取引](0021-admin-lock.md)
+- [ADR-0022 仮資格・認証版の終端と全端末失効](0022-temporary-credentials.md)
+- [ADR-0023 管理API・権限・開示と業務監査](0023-user-api-audit.md)
+
+[2026-12-30のM3-05最終承認](../m3-05-design.md#人間による最終承認)で0020〜0023を採択し、計23件。0020は0013の初期CLI導入時の判断を保持し、管理APIによる登録に必要な列だけをINSERT禁止の例外とする。
