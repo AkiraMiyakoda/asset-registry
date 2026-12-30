@@ -1,3 +1,4 @@
+import { validStateTime } from './Loans';
 import {
   act,
   cleanup,
@@ -837,3 +838,192 @@ it('drops a late search result and accepts only the selected UUID', async () => 
     borrower_id: candidate.id,
   });
 });
+
+it('checks calendar, zone, clock and fractional seconds without normalization', () => {
+  for (const value of [
+    '2028-02-29T10:00:00Z',
+    '2000-02-29T23:59:59.1+09:00',
+    '2026-12-01T10:00:00Z',
+    '2026-12-01T10:00:00.123456Z',
+    '2026-12-01t10:00:00.123456789z',
+    '2026-01-01T00:00:00-03:30',
+    '2026-12-01T10:00:00+00:00',
+  ]) {
+    expect(validStateTime(value), value).toBe(true);
+  }
+  for (const value of [
+    undefined,
+    null,
+    42,
+    {},
+    true,
+    '',
+    '2026-02-30T10:00:00Z',
+    '2026-02-29T10:00:00Z',
+    '1900-02-29T10:00:00Z',
+    '2026-04-31T10:00:00Z',
+    '0000-01-01T00:00:00Z',
+    '2026-12-01T10:00:00',
+    '2026-12-01 10:00:00Z',
+    '2026-12-01T10:00:00Z\n',
+    ...['00-10', '13-10', '01-00', '01-32', '06-31', '09-31', '11-31'].map(
+      (md) => '2026-' + md + 'T10:00:00Z',
+    ),
+    ...[
+      '24:00:00Z',
+      '10:60:00Z',
+      '10:00:60Z',
+      '10:00Z',
+      '10:00:00.Z',
+      '10:00:00,1Z',
+      '10:00:00+24:00',
+      '10:00:00-08:60',
+      '10:00:00+0900',
+      '10:00:00+9:00',
+      '10:00:00Zextra',
+    ].map((t) => '2026-12-01T' + t),
+  ]) {
+    expect(validStateTime(value), String(value)).toBe(false);
+  }
+});
+
+it.each(['503', 'json', 'id', 'calendar', 'zone', 'missing', 'null', 'type'])(
+  'rechecks each uncertain checkout and return (%s)',
+  async (fault) => {
+    let posts = 0,
+      reads = 0;
+    const { requests } = mount(
+      url,
+      (r) => {
+        if (r.method === 'POST') {
+          posts++;
+          if (fault === '503') return Response.json({}, { status: 503 });
+          if (fault === 'json') return new Response('{');
+          const times: Record<string, unknown> = {
+            calendar: '2026-02-30T10:00:00Z',
+            zone: '2026-12-01T10:00:00',
+            missing: undefined,
+            null: null,
+            type: 123,
+            id: row.updated_at,
+          };
+          return Response.json({
+            id: fault === 'id' ? candidate.id : id,
+            status: posts === 1 ? 'ON_LOAN' : 'AVAILABLE',
+            version: 3 + posts,
+            updated_at: times[fault],
+          });
+        }
+        if (r.url.includes('/loans')) {
+          reads++;
+          return Response.json({
+            ...loanPage,
+            total: reads === 1 ? 7 : 1,
+            items: [
+              {
+                ...loanEntry,
+                borrower: 'SELF',
+                returned_at: reads === 1 ? null : row.updated_at,
+              },
+            ],
+          });
+        }
+        return Response.json(
+          posts === 1
+            ? { ...row, version: 4, current_loan: { is_mine: true } }
+            : { ...available, version: 3 + posts },
+        );
+      },
+      'MEMBER',
+    );
+    fireEvent.click(await screen.findByText('自分に貸し出す'));
+    fireEvent.click(button('貸出を確定'));
+    await screen.findByText(/全 7 件/);
+    expect(screen.getByRole('article').textContent).toContain('貸出中');
+    expect(screen.getByRole('alert').textContent).toContain(
+      '結果を確認できません',
+    );
+    fireEvent.click(button('返却'));
+    fireEvent.click(button('返却を確定'));
+    await screen.findByText('返却済み');
+    await screen.findByText('自分に貸し出す');
+    expect(screen.queryByText(/全 7 件/)).toBeNull();
+    expect(screen.queryByText(/完了しました/)).toBeNull();
+    expect(screen.getByRole('alert').textContent).toContain(
+      '結果を確認できません',
+    );
+    expect(requests.filter((r) => r.url.endsWith(id))).toHaveLength(3);
+    expect(
+      requests
+        .filter((r) => r.method === 'POST')
+        .map((r) => new URL(r.url).pathname.split('/').pop()),
+    ).toEqual(['checkout', 'return']);
+    expect(reads).toBe(2);
+  },
+);
+
+it.each(['late', 'error'])(
+  'drops the first history %s before the second read finishes',
+  async (mode) => {
+    let posts = 0,
+      reads = 0;
+    const old = deferredHistory(),
+      latest = deferredHistory();
+    const { requests } = mount(
+      url,
+      (r) => {
+        if (r.method === 'POST') {
+          posts++;
+          return Response.json({}, { status: 503 });
+        }
+        if (r.url.includes('/loans')) {
+          reads++;
+          if (reads === 2) return latest.promise;
+          return mode === 'late'
+            ? old.promise
+            : Response.json({}, { status: 403 });
+        }
+        return Response.json(
+          posts === 1
+            ? { ...row, version: 4, current_loan: { is_mine: true } }
+            : { ...available, version: 3 + posts },
+        );
+      },
+      'MEMBER',
+    );
+    fireEvent.click(await screen.findByText('自分に貸し出す'));
+    fireEvent.click(button('貸出を確定'));
+    await waitFor(() => expect(reads).toBe(1));
+    if (mode === 'error') await screen.findByText(/許可されていません/);
+    fireEvent.click(await screen.findByText('返却'));
+    fireEvent.click(button('返却を確定'));
+    await waitFor(() => expect(reads).toBe(2));
+    expect(screen.queryByText(/許可されていません/)).toBeNull();
+    expect(screen.getByText(/履歴を読み込んでいます/)).toBeTruthy();
+    if (mode === 'late')
+      expect(
+        requests.find((r) => r.url.includes('/loans'))!.signal.aborted,
+      ).toBe(true);
+    await act(async () =>
+      latest.resolve(Response.json({ ...loanPage, items: [], total: 0 })),
+    );
+    await screen.findByText('貸出履歴はありません。');
+    await act(async () =>
+      old.resolve(
+        Response.json({
+          ...loanPage,
+          items: [{ ...loanEntry, borrower: 'SELF' }],
+        }),
+      ),
+    );
+    expect(screen.queryByRole('article')).toBeNull();
+    expect(screen.getByText('貸出履歴はありません。')).toBeTruthy();
+  },
+);
+function deferredHistory() {
+  let resolve!: (response: Response) => void;
+  const promise = new Promise<Response>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}

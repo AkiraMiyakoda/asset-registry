@@ -1005,3 +1005,124 @@ function barrier() {
   });
   return { promise, resolve };
 }
+
+test('two committed operations with lost downstream responses refresh independent histories', async ({
+  page,
+  users,
+}) => {
+  await login(page, users.password);
+  await seed(page, users, 1);
+  const asset = Object.keys(users.assets)[0]!;
+  const upstream: string[] = [];
+  await users.observe(page, async (result) => {
+    expect(result.status()).toBe(200);
+    const data = await result.json();
+    expect(data.id).toBe(asset);
+    expect(data.version).toBe(upstream.length + 2);
+    expect(data.status).toBe(upstream.length ? 'AVAILABLE' : 'ON_LOAN');
+    expect(data.updated_at).toMatch(
+      /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{6})?Z$/,
+    );
+    const request = result.headers()['x-request-id'];
+    expect(request).toBeTruthy();
+    upstream.push(request!);
+  });
+  const calls: string[] = [];
+  page.on('request', (r) => {
+    const url = new URL(r.url());
+    if (url.pathname === path + '/' + asset) calls.push('detail');
+    if (url.pathname === '/api/v1/loans') calls.push('history');
+    if (r.method() === 'POST') calls.push(url.pathname.split('/').pop()!);
+  });
+  const waiting = barrier(),
+    resume = barrier();
+  let reads = 0;
+  await page.route('**/api/v1/loans?*', async (route) => {
+    const response = await route.fetch();
+    expect(response.status()).toBe(200);
+    const { items, total } = await response.json();
+    expect(total).toBe(1);
+    const [loan] = items;
+    expect(loan.asset.id).toBe(asset);
+    expect(loan.borrower.id).toBe(users.ids()[0]);
+    expect(loan.id).toBe(Object.keys(users.loans)[0]);
+    if (++reads === 2) {
+      expect(loan.returned_at).toBeTruthy();
+      waiting.resolve();
+      await resume.promise;
+    } else expect(loan.returned_at).toBeNull();
+    await route.fulfill({ response });
+  });
+  await detail(page, asset);
+  await button(page, '貸出').click();
+  await page.locator('.candidate').filter({ hasText: users.ids()[0]! }).click();
+  await button(page, '貸出を確定').click();
+  await expect(page.getByRole('alert')).toContainText('結果を確認できません');
+  await expect(page.locator('article')).toContainText('貸出中');
+  await expect(button(page, '返却')).toBeVisible();
+  expect(calls[0]).toBe('detail');
+  expect(calls[1]).toBe('checkout');
+  expect(calls.slice(2).sort()).toEqual(['detail', 'history']);
+  await button(page, '返却').click();
+  await button(page, '返却を確定').click();
+  await waiting.promise;
+  try {
+    await expect(page.getByText('履歴を読み込んでいます…')).toBeVisible();
+    await expect(page.locator('article')).toHaveCount(0);
+    await expect(page.getByText(/全 1 件/)).toHaveCount(0);
+  } finally {
+    resume.resolve();
+  }
+  await expect(page.getByRole('alert')).toContainText('結果を確認できません');
+  await expect(page.locator('article')).toContainText('返却済み');
+  await expect(button(page, '貸出')).toBeVisible();
+  await expect(page.getByText('利用可能', { exact: true })).toBeVisible();
+  await expect(page.getByText(/完了しました/)).toHaveCount(0);
+  expect(calls[4]).toBe('return');
+  expect(calls.slice(5).sort()).toEqual(['detail', 'history']);
+  expect(new Set(upstream).size).toBe(2);
+  expect(Object.values(users.loans)).toEqual([
+    {
+      asset,
+      actor: users.ids()[0],
+      borrower: users.ids()[0],
+      returned: users.ids()[0],
+      checkout_request: upstream[0],
+      return_request: upstream[1],
+    },
+  ]);
+});
+
+for (const updated_at of ['2026-02-30T10:00:00Z', '2026-12-01T10:00:00']) {
+  test(
+    'mock invalid successful checkout time ' + updated_at,
+    async ({ page, users }) => {
+      const [id] = await prepare(page, users);
+      const calls: string[] = [];
+      page.on('request', (r) => {
+        const u = new URL(r.url());
+        if (u.pathname === path + '/' + id) calls.push('detail');
+        if (u.pathname === '/api/v1/loans') calls.push('history');
+        if (r.method() === 'POST') calls.push('post');
+      });
+      // Last registered handler runs first. No upstream write or ledger confirmation.
+      await page.route('**/checkout', (route) =>
+        route.fulfill({
+          status: 200,
+          json: { id, version: 2, status: 'ON_LOAN', updated_at },
+        }),
+      );
+      await button(page, '貸出').click();
+      await page.locator('.candidate').first().click();
+      await button(page, '貸出を確定').click();
+      await expect(page.getByRole('alert')).toContainText(
+        '結果を確認できません',
+      );
+      await expect(page.getByText('貸出履歴はありません。')).toBeVisible();
+      await expect(button(page, '貸出')).toBeVisible();
+      await expect(page.getByText(/完了しました/)).toHaveCount(0);
+      expect(calls.sort()).toEqual(['detail', 'history', 'post']);
+      expect(users.loans).toEqual({});
+    },
+  );
+}

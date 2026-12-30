@@ -35,7 +35,10 @@ export type Users = {
   loans: LoanLedger;
   ids: () => string[];
   disableMember: () => void;
-  observe: (page: Page) => Promise<void>;
+  observe: (
+    page: Page,
+    dropAfterCommit?: (result: APIResponse) => Promise<void>,
+  ) => Promise<void>;
   password: string;
   other: string;
   assets: Record<string, string>;
@@ -126,7 +129,7 @@ export const test = base.extend<{ users: Users; sameName: boolean }>({
       disableMember: () => {
         reset(false, true);
       },
-      async observe(page) {
+      async observe(page, dropAfterCommit) {
         // Browser POSTs only. APIRequestContext setup and blocked mocks do not enter this route.
         await page.route(
           /\/api\/v1\/assets\/[a-f0-9-]+\/(checkout|return|start-maintenance|end-maintenance|retire)$/,
@@ -152,6 +155,12 @@ export const test = base.extend<{ users: Users; sameName: boolean }>({
             );
             const result = await route.fetch({ maxRedirects: 0 });
             await finish(result);
+            // Record upstream evidence before simulating downstream loss.
+            if (dropAfterCommit && result.status() === 200) {
+              await dropAfterCommit(result);
+              await route.abort('failed');
+              return;
+            }
             await route.fulfill({ response: result });
           },
         );

@@ -388,7 +388,9 @@ function RecordView({
           </section>
         </>
       )}
-      {notice?.check && <History access={access} page={1} page_size={20} />}
+      {notice?.check && (
+        <History key={revision} access={access} page={1} page_size={20} />
+      )}
     </>
   );
 }

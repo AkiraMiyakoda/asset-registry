@@ -157,14 +157,23 @@ def main():
                 )
                 if os.environ.get("TEST_DISABLE_MEMBER") == "yes":
                     verify_owner(*evidence)
+                    member = evidence[1][1]
+                    # The six exclusive locks remain held through the conditional write.
+                    if evidence[3] or not conn.scalar(
+                        text(
+                            "SELECT EXISTS (SELECT FROM asset_registry.users "
+                            "WHERE id=:id AND role='MEMBER' AND is_active)"
+                        ),
+                        {"id": member},
+                    ):
+                        raise RuntimeError("Unexpected member state")
                     if (
-                        evidence[3]
-                        or conn.execute(
+                        conn.execute(
                             text(
                                 "UPDATE asset_registry.users SET is_active=false "
                                 "WHERE id=:id AND role='MEMBER' AND is_active"
                             ),
-                            {"id": evidence[1][1]},
+                            {"id": member},
                         ).rowcount
                         != 1
                     ):

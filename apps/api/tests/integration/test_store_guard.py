@@ -472,3 +472,107 @@ def test_operation_ownership(compose, kind, case):
             outer.rollback()
     finally:
         db.dispose()
+
+
+@pytest.mark.parametrize(
+    "condition", ["uuid", "oid", "pending", "admin", "inactive", "normal", "rollback"]
+)
+def test_disable_member(compose, monkeypatch, capsys, condition):
+    """Exercise the actual isolated helper, including its transaction boundary."""
+    db = engine("migration")
+    try:
+        with db.connect() as work, db.connect() as observer:
+            adapter = MagicMock()
+
+            @contextmanager
+            def transaction():
+                with work.begin():
+                    yield work
+
+            adapter.begin.side_effect = transaction
+            monkeypatch.setattr(seed_e2e, "create_database_engine", lambda _: adapter)
+            monkeypatch.setenv("TEST_AUTH_PASSWORD", "synthetic admin fixture")
+            monkeypatch.setenv("TEST_AUTH_OTHER_PASSWORD", "synthetic member fixture")
+            seed_e2e.main()
+            monkeypatch.delenv("TEST_AUTH_PASSWORD")
+            owner = json.loads(capsys.readouterr().out)
+            member = owner[1]
+            monkeypatch.setenv("TEST_E2E_OWNER", json.dumps(owner))
+            monkeypatch.setenv("TEST_E2E_ASSETS", "{}")
+            monkeypatch.setenv("TEST_E2E_LOANS", "{}")
+            monkeypatch.setenv("TEST_E2E_OPERATIONS", "[]")
+            with monkeypatch.context() as case:
+                case.setenv("TEST_DISABLE_MEMBER", "yes")
+                if condition == "uuid":
+                    owner[1] = str(uuid4())
+                elif condition == "oid":
+                    owner[3][0][1] = -1
+                elif condition == "pending":
+                    case.setenv("TEST_E2E_OPERATIONS", '[{"outcome":"unknown"}]')
+                elif condition in ("admin", "inactive"):
+                    with work.begin():
+                        work.execute(
+                            text(
+                                "UPDATE asset_registry.users SET role=:role,is_active=:active WHERE id=:member"
+                            ),
+                            dict(
+                                role="ADMIN" if condition == "admin" else "MEMBER",
+                                active=condition != "inactive",
+                                member=member,
+                            ),
+                        )
+                case.setenv("TEST_E2E_OWNER", json.dumps(owner))
+                before = snapshot(observer)
+                observer.rollback()
+                writes = []
+
+                def observe(conn, cursor, sql, *args):
+                    verb = sql.strip().split()[0].upper()
+                    if verb not in {"SELECT", "LOCK"}:
+                        writes.append(verb)
+
+                def interrupt(conn, cursor, sql, *args):
+                    if sql.startswith("UPDATE asset_registry.users") and cursor.rowcount == 1:
+                        raise RuntimeError("interrupted after disable")
+
+                event.listen(work, "before_cursor_execute", observe)
+                try:
+                    if condition in ("normal", "rollback"):
+                        if condition == "rollback":
+                            event.listen(work, "after_cursor_execute", interrupt)
+                            try:
+                                with pytest.raises(RuntimeError, match="interrupted after disable"):
+                                    seed_e2e.main()
+                            finally:
+                                event.remove(work, "after_cursor_execute", interrupt)
+                            if writes != ["UPDATE"] or snapshot(observer) != before:
+                                pytest.fail("disable rollback failed")
+                            observer.rollback()
+                            writes.clear()
+                        seed_e2e.main()
+                        after = snapshot(observer)
+                        expected = [dict(r._mapping) for r in before[0]]
+                        for row in expected:
+                            if str(row["id"]) == member:
+                                row["is_active"] = False
+                        if (
+                            writes != ["UPDATE"]
+                            or after[1:] != before[1:]
+                            or [dict(r._mapping) for r in after[0]] != expected
+                            or before == after
+                        ):
+                            pytest.fail("unexpected disable changes")
+                    else:
+                        with pytest.raises(
+                            RuntimeError,
+                            match="E2E owner changed|ownership lost|Unexpected member state",
+                        ):
+                            seed_e2e.main()
+                        if writes or before != snapshot(observer):
+                            pytest.fail("mutation before eligibility check")
+                    observer.rollback()
+                finally:
+                    event.remove(work, "before_cursor_execute", observe)
+            seed_e2e.main()
+    finally:
+        db.dispose()
