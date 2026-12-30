@@ -12,15 +12,15 @@ A human maintainer approves the requirements and design, decides which risks to 
 
 Authentication, asset management, search and the dashboard are available through the Web UI and API as of [M2](docs/reviews/m2-04-summary.md). The results include the [M3-02 loan APIs](docs/reviews/m3-02-summary.md) and M3-03 screens.
 
-| Metric at [M3-1 approval](docs/m3-04-verification.md#人間による最終承認) | Result |
+| Metric at [M3-05 design approval](docs/m3-05-design.md#人間による最終承認) | Result |
 | --- | ---: |
-| [Accepted architecture decision records (ADRs)](docs/adr/README.md) | 19 |
+| [Accepted architecture decision records (ADRs)](docs/adr/README.md) | 23 |
 | API unit / PostgreSQL integration / combined | 205 / 182 / 387 |
 | Web unit / Chromium E2E tests | 121 / 35 |
 | **Distinct tests passed** | **543** |
 | API line coverage | 95.10% (1,224/1,287 lines) |
 | Web line coverage | 92.91% (603/649 lines) |
-| [Required CI checks on the approved commit](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52748710998) | 7/7 passed |
+| [Required CI checks on the approved commit](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52764950535) | 7/7 passed |
 | Failures / errors / skips | 0 / 0 / 0 |
 
 ## AI-driven development process
@@ -96,7 +96,7 @@ The [development plan](docs/development-plan.md) records approval of completion 
 - **Asset UI** — The dashboard opens after sign-in. Select the total to open the [asset list](docs/images/m2-03-assets.png) or a status count to see a filtered list. Select a code or name to see [details](docs/images/m2-03-detail.png). ADMIN users can register and edit assets. On conflict, retrieve and compare the latest values before editing again. Account details and password changes are under アカウント (Account).
 - **Loan and status APIs (M3-02)** — The API supports checkout, return, starting and ending maintenance, retirement, loan history and administrator-only borrower selection.
 - **Loan and status screens (M3-03)** — Asset details show actions by role and status. Administrators compare the full UUID with the ID the borrower sees under Account and cancel if they cannot verify it. Loan history shows all borrowers to administrators and only personal loans to members. The UI refreshes data on conflict and never automatically retries an operation with an unknown outcome.
-- **Planned work** — M3-2 begins with user management research and design in M3-05. M4 adds audit browsing and CSV import and export. M5 covers production-like performance and backup restoration tests. A public demo is also planned.
+- **Planned work** — On December 30, 2026, the maintainer approved the [M3-05 user management design](docs/m3-05-design.md#人間による最終承認) after [two reviews](docs/reviews/m3-05-summary.md). The API (M3-06) and screens (M3-07) remain unimplemented. M3-2 is incomplete. M4 adds audit browsing and CSV import and export. M5 covers production-like performance and backup restoration tests. A public demo is also planned.
 
 <details>
 <summary>Asset screens with fictional test data</summary>

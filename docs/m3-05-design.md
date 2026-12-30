@@ -1,12 +1,12 @@
 # M3-05 管理者によるユーザー管理の設計
 
-2026-12-30 ｜ [Issue #35](https://github.com/AkiraMiyakoda/asset-registry/issues/35) ｜ 管理者がD-M305-01〜10と補足A〜Cの方針を承認。独立設計レビュー提出用。ADR-0020〜0023は提案中。実装・実証・工程完了の記録ではない。
+2026-12-30 ｜ [Issue #35](https://github.com/AkiraMiyakoda/asset-registry/issues/35) ｜ 管理者がD-M305-01〜10と補足A〜Cの方針を承認。[設計完了承認・ADR-0020〜0023正式採択](#人間による最終承認)。製品実装・実証は後続工程。
 
 ## 1. 調査基準と工程
 
 HEAD・main・origin/main・GitHub main は `83635e8f3ffdd8887b18325eaad84aa42b03e59d`。開始時の変更なし。[PR #34](https://github.com/AkiraMiyakoda/asset-registry/pull/34) MERGED、関連 #33 CLOSED/COMPLETED。[main CI](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52755283175) は成功。以下のリポジトリ内パスはすべて[この版](https://github.com/AkiraMiyakoda/asset-registry/tree/83635e8f3ffdd8887b18325eaad84aa42b03e59d)を指す。
 
-- 正本は docs/specification.md v0.1.0。§3は貸出中の無効化と物理削除を禁止、§4は権限・最後の有効ADMIN、§5はデータと監査、§7はAPI案、§9はセキュリティ条件。採択済みADRは19件。 API・DDLは06で反映予定の契約案。判断の経緯は[開発記録](development-log-2026-12-30.md)を参照。
+- 正本は docs/specification.md v0.1.0。§3は貸出中の無効化と物理削除を禁止、§4は権限・最後の有効ADMIN、§5はデータと監査、§7はAPI案、§9はセキュリティ条件。設計着手時の採択済みADRは19件。 API・DDLは06で反映予定の契約案。判断の経緯は[開発記録](development-log-2026-12-30.md)を参照。
 - docs/m1-08-verification.md、m2-04-verification.md、m3-04-verification.md の最終承認、開発計画とマージ記録からM1・M2・M3-1完了を確認。M3全体は未完了。M3-1の設計は docs/m3-01-design.md、実装・指摘対応は docs/m3-0{2,3,4}-verification.md、各 review-01-response と docs/reviews/ の各概要に対応。
 - 既存確定値はAPI単体205＋実DB182＝387、Web単体121、Chromium 35、計543件、失敗・エラー・スキップ各0。API行95.10%（1,224/1,287）、Web行92.91%（603/649）、必須CI 7/7。本PRのCIと成果物は既存機能の回帰としてPRに記録する。管理機能の実証や索引の実測は含まない。
 - docs/development-plan.md の分割を維持。05で権限、秘密情報、強制変更の契約を承認対象にする。06でDB・API・監査・生成型・失効・隔離基盤・競合を先に実証し、07で画面、08でM3-2とM3全体を検証する。06単体で一般運用を開始すると変更専用利用者に画面がないため、07の導線完成まで一体でリリース管理する。監査閲覧とCSVはM4、本番相当性能・復元等はM5。公開デモも対象外。
@@ -21,7 +21,7 @@ HEAD・main・origin/main・GitHub main は `83635e8f3ffdd8887b18325eaad84aa42b0
 |docs/m1-05〜07 の検証、app/cli/bootstrap_admin.py、app/api/auth.py|空のusersだけを移行ロールの対話CLIが初期化。本人設定の初期ADMINは強制変更なし。一般作成時の強制変更は今回追加する。本人変更は現在値確認・同値拒否・全端末失効を継承。|
 |docs/architecture.md、docs/test-strategy.md、ADR-0008、M3-02〜04|実行者の失効と業務更新はユーザー行で直列化。貸出はUUID順、返却は先読みの再照合。既存の無効化補助は管理API競合の証明にはならない。公開JUnit、限定診断、6表所有確認を継承。|
 
-ADR-0013のアプリ用ロールへのusers INSERT禁止は初期CLI導入時の判断として保持。管理登録を実現する限定変更を0020で提案する。UI-007の再有効化はFR-003・仕様§7の更新を具体化し既存の権限を組み合わせる。強制変更による認証・認可の補足は0022で扱う。
+ADR-0013のアプリ用ロールへのusers INSERT禁止は初期CLI導入時の判断として保持。管理登録を実現する限定変更を0020で採択した。UI-007の再有効化はFR-003・仕様§7の更新を具体化し既存の権限を組み合わせる。強制変更による認証・認可の補足は0022で扱う。
 
 ## 3. 設計判断 D-M305-01〜10
 
@@ -112,7 +112,7 @@ A・Bはいずれも通常ADMINで、各先行操作の認証、権限、期待�
 
 ## 6. 認証・資格情報（02〜06）
 
-**提案** 初期設定・再設定・再有効化はADMINが本人確認し、使い回さない高エントロピーの仮値を指定。本人に対面または組織が承認した暗号化済み別経路で一度だけ渡す。ログインIDと別送し、チケット、チャット履歴、引数、環境変数、URL、ログ、監査、レスポンスに残さない。渡す前に成功を確認し、未達・紛失・露出・結果不明時は対象詳細と編集トークンを再照会し、§6の再発行余力がある場合に限り新しい値で明示再設定する。再表示や自動再送なし。本人以外の先行利用やADMINが値を知るリスクが残る。対面本人入力を優先できる場合は共有を避ける。
+**決定** 初期設定・再設定・再有効化はADMINが本人確認し、使い回さない高エントロピーの仮値を指定。本人に対面または組織が承認した暗号化済み別経路で一度だけ渡す。ログインIDと別送し、チケット、チャット履歴、引数、環境変数、URL、ログ、監査、レスポンスに残さない。渡す前に成功を確認し、未達・紛失・露出・結果不明時は対象詳細と編集トークンを再照会し、§6の再発行余力がある場合に限り新しい値で明示再設定する。再表示や自動再送なし。本人以外の先行利用やADMINが値を知るリスクが残る。対面本人入力を優先できる場合は共有を避ける。
 
 - 仮資格の発行時刻はDBで取得。期限はその24時間後。login/meのIdentityにmust_change_passwordを追加。変更成功は204、Cookieを消去し再ログイン。既存利用者と初期CLIの管理者に一律強制しない。
 - Argon2id 64MiB、反復3、並列1。既存HashSlotsを共有し1ワーカー同時2・待機8・最大1秒。新しい独立枠を増やさない。短い読取後に接続を返し、必要なら旧値との同値確認と新値ハッシュを枠内で行う。旧値への一致を管理者が照会できるAPIにしない。仮値は毎回新規ランダムを要求し、再有効化で無効化前の保存ハッシュをそのまま使わない。現ハッシュと同じ仮資格は汎用拒否。ハッシュ計算後は旧ハッシュ・対象状態・トークンと実行者の元の認証基準を再確認。
@@ -208,7 +208,7 @@ S更新・監査追加の待機で期限に達した場合も、資格・認証�
 - 管理詳細の読取専用 `temporary_issue` は版余力のみを示し、H−4以下は available、H−3は last、H−2以上は blocked。実際の許可は対象状態・権限・編集トークンを保護下で再検査する。lastでの再設定POST・再有効化PATCHには `confirm_last_temporary:true` が必須。未確認は409 CONFLICT、不正型・対象外の組合せは422。blockedでは確認で上限を迂回できず409 AUTH_VERSION_LIMIT。終端確認とは併用不可。管理経路の追加なし。
 - 厳格JSON、余分な項目・null・空PATCH・不正な組合せを422。id、auth_version、password_hash、時刻、強制変更フラグ、新トークンの指定を受理しない。期待edit_tokenはUUIDv4文字列。roleはADMIN/MEMBER、真偽はJSON boolean。normalize_email はstrip・小文字化、email-validatorでSMTPUTF8なし・配送確認なし、ASCII変換前後254以内、一意。normalize_name はstrip後1〜80、Cc拒否。パスワードは12〜128文字、空白除去や正規化なし。確認再入力は画面だけで比較し送らない。
 - 一覧はqを表示名・正規化済みメールに対する大小無視の部分一致とする案（strip後1〜254、制御文字拒否、%、_、エスケープ文字はリテラル、バインド変数）。role完全一致、is_activeは文字列 true/false のみ、省略は全件。重複キー・未知キー拒否。既存decimalを踏襲しpage=1〜2147483647、page_size=1〜100、既定1/20。display_name COLLATE "C" ASC,id ASC。先に条件を適用し、単一SQLでtotalとページを返す。範囲外でも200、items=[]と正しいtotal。検索語はURLクエリに載るためアクセスログ・プロキシでもクエリを除去、画面URL・履歴・永続領域には保存しない。
-- UserPage={items:UserRow[],total,page,page_size}、UserRow={id,email,display_name,role,is_active}、UserDetailはこれにedit_token,created_at,updated_atとmust_change_password、terminal_on_disable、無効化後に版不足で復帰できないことを示すdisable_blocks_reactivationを追加。日時はタイムゾーン付き既存形式。秘密・認証版・セッション情報は除外。変更前に詳細取得を必須化。既存 /borrowers はUSER_LISTでも独立投影。MEMBERの資産詳細、履歴のSQL本人条件、登録・一覧の開示列を変更しない。
+- UserPage={items:UserRow[],total,page,page_size}、UserRow={id,email,display_name,role,is_active}、UserDetailはこれにedit_token,created_at,updated_atとmust_change_password、terminal_on_disable、最終仮資格発行の警告・明示確認に使う読取専用の `temporary_issue`（available＝通常の発行余力あり、last＝最後の発行、blocked＝発行不可。上記の版境界に従う）、無効化後に版不足で復帰できないことを示すdisable_blocks_reactivationを追加。日時はタイムゾーン付き既存形式。秘密・認証版・セッション情報は除外。変更前に詳細取得を必須化。既存 /borrowers はUSER_LISTでも独立投影。MEMBERの資産詳細、履歴のSQL本人条件、登録・一覧の開示列を変更しない。
 - Cookieは __Host-asset_session（明示ローカルではasset_session_local）。書込みは X-CSRF-Token と既存Origin/Referer検査（少なくとも一つ、双方あれば双方一致、重複拒否）、application/json。GETは既存読取境界、CSRF不要。app/api/common.py の業務本文上限65,536バイト、Cache-Control: no-store、X-Request-ID、ErrorBody(code,message,request_id,field_errors)と構造化ログを継承。新パスを安全な項目名許可表に追加し入力値・例外詳細・SQL引数は出さない。秘密欄は定型の検証理由だけ。
 - 401 UNAUTHENTICATED、403 FORBIDDEN / CSRF_INVALID / ORIGIN_REJECTED、変更専用時403 PASSWORD_CHANGE_REQUIRED案、404 NOT_FOUND、409 EDIT_TOKEN_CONFLICT / AUTH_VERSION_LIMIT / EMAIL_EXISTS / LAST_ADMIN / ACTIVE_LOANS / CONFLICT、422 VALIDATION_ERROR、415 UNSUPPORTED_MEDIA_TYPE、429 RATE_LIMITED＋Retry-After、503 SERVICE_UNAVAILABLE / AUTH_UNAVAILABLE、500 INTERNAL_ERROR。本文過大等は既存ミドルウェア仕様に従う。自己禁止403、古い認証401、古い編集トークン409。UNIQUE違反はメール制約だけを取引取消後に409へ対応。エラーに第三者情報を加えない。新コードは候補。
 - APIを増やす案ではdisable/enable/roleに専用POSTを設け、個別認可・監査が単純になるが仕様§7と経路数が変わる。5操作案ならdisable/enableのフィールド別認可試験が不可欠。正式契約の生成と更新は06承認後のみ。
@@ -279,14 +279,14 @@ M3-2は上表対象の実証と証跡、残課題判断、独立レビューと�
 
 ## 12. ADR構成と承認範囲
 
-|未採択候補|責務|既存記録との関係|
+|採択済みADR|責務|既存記録との関係|
 |---|---|---|
-|[ADR-0020 ユーザーの編集競合・移行・列権限](adr/0020-user-edit-token.md)|編集トークン・移行・列権限・索引（05・08）|0004・0012・0015・0017を継承。0013のINSERT禁止の変更範囲と理由を追記候補にする|
+|[ADR-0020 ユーザーの編集競合・移行・列権限](adr/0020-user-edit-token.md)|編集トークン・移行・列権限・索引（05・08）|0004・0012・0015・0017を継承。0013のINSERT禁止を管理登録に必要な列に限り補足|
 |[ADR-0021 通常利用可能なADMINの維持と管理取引](adr/0021-admin-lock.md)|有効ADMIN保護・ロック順・自己制限・貸出競合（01・02）|0014・0018の未決方式を確定。CLIも共用|
 |[ADR-0022 仮資格・認証版の終端と全端末失効](adr/0022-temporary-credentials.md)|仮資格・初回変更・試行予約・認証版と失効（03・04・06）|0007・0013・0014の一般利用者分を補足。既存CLI例外を維持|
 |[ADR-0023 管理API・権限・開示と業務監査](adr/0023-user-api-audit.md)|管理契約・Permission・監査・画面・開示（07・09）|0006・0014・0016・0019を補足。変更専用制限と再有効化の権限を明記|
 
-10は試験戦略に記録。既存19件の採択記録を保持し、4提案の正式採択は独立設計レビュー後の管理者判断とする。
+10は試験戦略に記録。既存19件の採択記録を保持し、管理者が4件を正式採択した。
 
 ## 13. 保証境界と参考資料
 
@@ -298,3 +298,9 @@ M106-05追加5種類は受容済み未実施で再実行・代替なし。M107-0
 - [SQLAlchemy 2.1 Connections](https://docs.sqlalchemy.org/en/21/core/connections.html)。Engine.beginと接続返却の境界を§5・6で分離。
 - [argon2-cffi API](https://argon2-cffi.readthedocs.io/en/stable/api.html)。コストはライブラリ既定値へ変更せず現行pwdlib設定を継承。
 - [OWASP Authentication Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html)。機微操作時の再認証、一般化した認証エラー、試行制限を参照。セッション再検証は本人の現在パスワード再入力と異なる。管理者の再入力を追加する案は盗難セッション対策になる一方、現行契約と追加ハッシュ・失敗制限が変わるため、採否は別途判断。
+
+## 人間による最終承認
+
+2026-12-30、管理者は[第1回の指摘対応](m3-05-review-01-response.md)と[両レビューの結果](reviews/m3-05-summary.md)を確認し、`ea35d6235821d073d0766ea98b1fe46b55258597` のD-M305-01〜10・判断A〜Cを承認した。M3-05の設計完了を承認し、ADR-0020〜0023を正式採択（計23件）。残存必須修正0件、第3回不要。承認後にM305-04として§7のUserDetail一覧に既定項目を明記した。契約の意味や確認条件は変えていない。
+
+既存回帰543件と独立モデルの内訳は公開概要を参照。§13の保証境界を維持する。M3-06製品実装前にM302-03・04を正式再評価し、実装・実証は§11に従う。M3-2・M3全体の完了承認は含まない。
