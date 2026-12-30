@@ -2,7 +2,7 @@
 
 [Issue #31](https://github.com/AkiraMiyakoda/asset-registry/issues/31) ｜ [ドラフトPR #32](https://github.com/AkiraMiyakoda/asset-registry/pull/32) ｜ [第1回対象 cd45f14bc50b02abd033ff14f458b6ee49979b4c](https://github.com/AkiraMiyakoda/asset-registry/commit/cd45f14bc50b02abd033ff14f458b6ee49979b4c)
 
-2026-12-30、管理者は全3件を必須修正に採用した。[当初の自己検証](m3-03-verification.md)を保持し、以下に修正と再検証を記す。Resolved の判定は第2回独立レビューに委ねる。完了承認、マージ、M3-04 は保留。
+2026-12-30、管理者は全3件を必須修正に採用した。[当初の自己検証](m3-03-verification.md)を保持し、以下に修正と再検証を記す。同日、管理者は[第2回独立レビュー](reviews/m3-03-summary.md#第2回)を確認し、M303-01・M303-02・M303-03 をいずれも Resolved と判定した。新規指摘・残存必須修正は各0件。第3回不要と判断し、[M3-03の完了を承認](m3-03-verification.md#人間による最終承認)した。
 
 ## M303-01　Medium・必須
 

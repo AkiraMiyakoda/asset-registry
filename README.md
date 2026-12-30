@@ -8,19 +8,20 @@ Asset Registry は、架空の小規模企業の備品を管理する Web アプ
 
 ## 開発状況と品質実績
 
-**2026年12月30日、管理者は[独立レビュー2回](docs/reviews/m3-02-summary.md)を経て、[PR #30](https://github.com/AkiraMiyakoda/asset-registry/pull/30) の対象である M3-02 の完了を承認しました。** 貸出・返却・メンテナンス開始と終了・除籍・貸出履歴・管理者向け貸出先候補の API を実装しました。資産詳細 API は権限に応じて現在の貸出情報を返します。貸出記録・資産の変更と業務監査は同じ取引で確定します。[M3-03 の画面実装と自己検証](docs/m3-03-verification.md)は独立レビュー待ちです。以下は承認済みの M3-02 の実績です。
+**2026年12月30日、管理者は[独立レビュー2回](docs/reviews/m3-03-summary.md)を経て、[M3-03 の完了を承認](docs/m3-03-verification.md#人間による最終承認)しました。** [PR #32](https://github.com/AkiraMiyakoda/asset-registry/pull/32) で貸出・返却、メンテナンス開始・終了、除籍、権限別貸出履歴の画面を実装しました。
 
-[M2](docs/reviews/m2-04-summary.md) までに認証、資産管理、検索、ダッシュボードの画面と API を実装しました。以下の464件には既存機能の回帰試験と M3-02 で追加した API の検証を含みます。
+[M2](docs/reviews/m2-04-summary.md) までに認証、資産管理、検索、ダッシュボードの画面と API を実装しました。[M3-02](docs/reviews/m3-02-summary.md) の貸出 API と M3-03 の画面を含む通常回帰の実績を示します。
 
-| [M3-02 完了承認時点](docs/m3-02-verification.md#人間による最終承認)の指標 | 実績 |
+| [M3-03 完了承認時点](docs/m3-03-verification.md#人間による最終承認)の指標 | 実績 |
 | --- | ---: |
 | [採択済みの設計判断記録（ADR）](docs/adr/README.md) | 19件 |
-| API 単体 / PostgreSQL 統合 / 合算 | 205件 / 158件 / 363件 |
-| Web 単体 / Chromium E2E | 79件 / 22件 |
-| **重複を除いた成功件数** | **464件** |
+| API 単体 / PostgreSQL 統合 / 合算 | 205件 / 165件 / 370件 |
+| Web 単体 / Chromium E2E | 118件 / 33件 |
+| **重複を除いた成功件数** | **521件** |
 | API 行カバレッジ | 95.10%（1,224/1,287行） |
-| Web 行カバレッジ | 92.67%（481/519行） |
-| [承認対象の必須 CI](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52706058085) | 7/7 成功 |
+| Web 行カバレッジ | 92.91%（603/649行） |
+| [承認対象の必須 CI](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52731839426) | 7/7 成功 |
+| 失敗 / エラー / スキップ | 0 / 0 / 0 |
 
 ## AI 駆動開発のプロセス
 
@@ -73,6 +74,7 @@ FR-006「資産詳細・編集」では、古い版に基づく更新を API で
 | 監査の書き込みに失敗して資産変更だけが残る | [資産変更と監査追加を同一トランザクションにまとめる](docs/adr/0016-asset-api-audit.md) | [監査処理で DB エラーを起こす試験](apps/api/tests/integration/test_assets.py)で503を確認。登録・編集とも資産と監査は変更前のまま |
 | 試験終了時、所有確認前に一部のデータが削除される | 専用の隔離 DB で[6表を保護](docs/m3-02-verification.md)し、所有確認後に単一取引で原子的に回収 | [M2の回収試験](docs/m2-02-review-01-response.md)で所有不一致時は削除0回。削除後の例外でも5表すべてが回収直前と一致。[M3-02の独立レビュー](docs/reviews/m3-02-summary.md)では用途別に UUID を管理し、操作・監査台帳を双方向に照合。実 PostgreSQL で通常・最適化 Python とも各68件成功。追加の所有不一致44件は各実行で変更 SQL 発行0件、6表不変 |
 | API と Web の型が別々に変わる | [OpenAPI を正本](docs/adr/0006-api-contract.md)とし、FastAPI の出力と TypeScript 生成型を[差分検査](scripts/check-contract.sh) | [M2-02 マージ後の API contract](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52173897691) で両方とも差分なし |
+| サーバーで確定後、ブラウザに成功応答が届かない | [結果不明と失敗確定を区別](docs/m3-03-verification.md#応答消失の保証範囲)し、自動再送を禁止。確認世代ごとに詳細と貸出履歴を再取得 | [独立試験](docs/reviews/m3-03-summary.md#第2回)で貸出・返却の上流 HTTP 200 確認後に配送を遮断。各 POST・成功監査は各1件、自動再送0回。旧応答は表示せず、履歴は返却済み。上流応答自体の消失、実ネットワーク障害全般、永続的障害復旧は保証外 |
 
 ## アーキテクチャと技術スタック
 
@@ -90,8 +92,8 @@ FR-006「資産詳細・編集」では、古い版に基づく更新を API で
 - **資産管理 API** — 認証時に ADMIN と MEMBER が[一覧・検索・詳細・状態別集計](docs/openapi.json)を利用できます。登録と基本情報の訂正は ADMIN 専用です。書き込みには同一オリジンと CSRF トークンが必要です。編集時は取得した `version` を指定し、競合時は再取得してください。
 - **資産管理画面** — ログイン後はダッシュボードが開きます。総数から[資産一覧](docs/images/m2-03-assets.png)へ、状態別件数から絞り込んだ一覧へ移動できます。管理番号または資産名から[詳細](docs/images/m2-03-detail.png)へ移動できます。ADMIN は登録と編集が可能です。競合時は最新値を取得し、比較してから再編集します。本人情報とパスワード変更は「アカウント」にあります。
 - **貸出・状態管理 API（M3-02）** — 貸出・返却、メンテナンス開始・終了、除籍、貸出履歴、管理者専用の貸出先候補取得を実装しました。
-- **貸出・状態管理画面（M3-03）** — 資産詳細から権限と状態に応じて操作できます。管理者は貸出先の本人が「アカウント」で確認した UUID と照合し、確認できないときは中止します。「貸出履歴」では管理者は全員分、一般利用者は本人分を確認できます。
-- **今後の計画** — M3-04 で総合検証、M3-2 でユーザー管理を扱います。M4 は監査閲覧と CSV、M5 は性能とバックアップ復元の検証です。公開デモも今後の予定です。
+- **貸出・状態管理画面（M3-03）** — 資産詳細から権限と状態に応じて操作できます。管理者は貸出先の本人が「アカウント」で確認した UUID と照合し、確認できないときは中止します。「貸出履歴」では管理者は全員分、一般利用者は本人分を確認できます。競合時は最新情報を取得し、結果不明の操作は自動再送しません。
+- **今後の計画** — M3-04 で総合検証、M3-2 でユーザー管理を扱います。M4 は監査閲覧と CSV 入出力、M5 は本番相当の性能とバックアップ復元の検証です。公開デモも今後の予定です。
 
 <details>
 <summary>資産管理画面（架空の試験データ）</summary>
@@ -112,7 +114,7 @@ FR-006「資産詳細・編集」では、古い版に基づく更新を API で
 
 ## テスト戦略と品質ゲート
 
-[テスト戦略](docs/test-strategy.md)では、pytest と Vitest で入力境界、実 PostgreSQL で制約・競合・ロールバック、Playwright と Chromium で[認証画面の操作](docs/m1-07-verification.md)と[資産画面](docs/m2-03-verification.md)を検証します。M3-02 時点の API 合算363件には PostgreSQL 統合158件を含みます。再実行、追加独立検証、性能測定は464件に加算していません。
+[テスト戦略](docs/test-strategy.md)では、pytest と Vitest で入力境界、実 PostgreSQL で制約・競合・ロールバック、Playwright と Chromium で[認証画面の操作](docs/m1-07-verification.md)と[資産画面](docs/m2-03-verification.md)を検証します。M3-03 時点の API 合算370件には PostgreSQL 統合165件を含みます。再実行、追加独立検証、性能測定は521件に加算していません。
 
 必須7項目は Web quality、API quality、PostgreSQL integration、Chromium E2E、API contract、Dependency audit、Secret scan です。行カバレッジの下限は API 80%、Web 70%。件数と行カバレッジだけでは、競合が実際に起きたか、期待値が正しいかは判断できません。
 
