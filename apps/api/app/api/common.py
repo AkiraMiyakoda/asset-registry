@@ -39,6 +39,7 @@ class ErrorBody(BaseModel):
 
 
 MESSAGES = {
+    "PASSWORD_CHANGE_REQUIRED": "本人パスワード変更後に再ログインしてください。",
     "EMAIL_EXISTS": "このメールアドレスは登録済みです。",
     "EDIT_TOKEN_CONFLICT": "変更されています。再取得してください。",
     "AUTH_VERSION_LIMIT": "認証版の上限です。管理者に保守を依頼してください。",

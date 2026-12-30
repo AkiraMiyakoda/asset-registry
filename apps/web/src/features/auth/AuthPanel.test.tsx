@@ -18,6 +18,7 @@ const identity = {
     is_active: true,
   },
   session_epoch: 'a'.repeat(64),
+  must_change_password: false,
   expires_at: '2026-12-25T05:00:00Z',
 };
 const password = 'test-only long passphrase';

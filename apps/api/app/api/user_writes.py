@@ -4,7 +4,7 @@ from datetime import timedelta
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Request, Response
-from pydantic import SecretStr
+from pydantic import UUID4, SecretStr
 from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
@@ -16,10 +16,9 @@ from app.api.common import (
     cookie_token,
     csrf_header,
     get_service,
-    responses,
 )
 from app.api.user_changes import Change, next_token, plan
-from app.api.user_models import Reset, UserCreate, UserDetail, UserPatch
+from app.api.user_models import Reset, UserCreate, UserDetail, UserPatch, management_responses
 from app.auth.authorization import Permission as P
 from app.auth.authorization import authorize
 from app.auth.errors import Denied
@@ -32,7 +31,8 @@ router = APIRouter(prefix="/api/v1/users", tags=["users"])
 u = users.c
 # Never include the encoded password in a result projection.
 projection = [c for c in users.c if c.name != "password_hash"]
-errors = responses(401, 403, 404, 409, 415, 422, 429, 503)
+write_codes = (401, 403, 409, 415, 422, 429)
+edit_conflicts = "EDIT_TOKEN_CONFLICT / AUTH_VERSION_LIMIT / LAST_ADMIN / CONFLICT"
 
 
 def check_admin_count(conn, row, change: Change) -> None:
@@ -222,27 +222,35 @@ def write(
     "",
     operation_id="createUser",
     status_code=201,
-    responses=errors,
+    responses=management_responses(*write_codes, conflicts="EMAIL_EXISTS"),
     openapi_extra={"security": WRITE_SECURITY},
 )
 def create_user(request: Request, response: Response, body: UserCreate) -> UserDetail:
+    """ADMIN only. Hand over the initial password separately after confirmed creation."""
     result = write(request, body)
     response.headers["Location"] = f"{router.prefix}/{result.id}"
     return result
 
 
 @router.patch(
-    "/{id}", operation_id="updateUser", responses=errors, openapi_extra={"security": WRITE_SECURITY}
+    "/{id}",
+    operation_id="updateUser",
+    responses=management_responses(
+        *write_codes, 404, conflicts=edit_conflicts + " / EMAIL_EXISTS / ACTIVE_LOANS"
+    ),
+    openapi_extra={"security": WRITE_SECURITY},
 )
-def update_user(request: Request, id: UUID, body: UserPatch) -> UserDetail:
+def update_user(request: Request, id: UUID4, body: UserPatch) -> UserDetail:
+    """ADMIN only. A no-op keeps the edit token. Never retry an uncertain write automatically."""
     return write(request, body, id)
 
 
 @router.post(
     "/{id}/reset-password",
     operation_id="resetUserPassword",
-    responses=errors,
+    responses=management_responses(*write_codes, 404, conflicts=edit_conflicts),
     openapi_extra={"security": WRITE_SECURITY},
 )
-def reset_user_password(request: Request, id: UUID, body: Reset) -> UserDetail:
+def reset_user_password(request: Request, id: UUID4, body: Reset) -> UserDetail:
+    """ADMIN only. Requires an active non-self target; successful issuance revokes all target sessions."""
     return write(request, body, id)
