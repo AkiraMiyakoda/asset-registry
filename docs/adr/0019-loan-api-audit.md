@@ -10,9 +10,13 @@
 
 ## 提案
 
-- GET /api/v1/borrowers はUSER_LISTでADMIN限定。有効な利用者のid・display_nameだけを検索・ページングして返す。同名でも完全なUUIDで選択し確認できる。メール等を追加開示しない。貸出時は[ロック下](0018-loan-transactions.md)で再確認する。
+- GET /api/v1/borrowers はUSER_LISTでADMIN限定。有効な利用者のid・display_nameだけを検索・ページングして返す。同名の候補と最終確認には表示名と完全なUUIDを示し、メール等を追加開示しない。貸出時は[ロック下](0018-loan-transactions.md)で再確認する。
 - 貸出・返却・履歴はALLとOWNを適用。本人を認証行で確定し、履歴は借主条件をSQLの集計・ページングより前に適用。資産名とADMINに示す借主表示名は現在値。MEMBERには本人の履歴だけを返し、詳細は他人の氏名・メールを取得せず貸出中かつ本人かどうかだけを示す。個別履歴取得は追加しない。
 - 監査対象を資産に統一する。貸出を対象にすると資産の操作追跡が分断されるため、asset.checked_out、asset.returnedだけdetailsにloan_idを加える。asset.maintenance_started、asset.maintenance_ended、asset.retiredを含む5種共通で前後の状態と版を記録する。実行者、資産ID、要求ID、DB時刻を持ち、既存9種を維持した14種の許可表とする。業務と同じ取引の追加専用で、監査失敗は業務も取り消す。
+
+### 同名候補の選択
+
+M301-02（D-M3-07・09）。認証済みの本人がアカウント画面で既存の `GET /api/v1/auth/me` の `user.id` を確認する。[本人との照合手順](../m3-01-design.md#同名の貸出先の照合)に従い、ADMINが照合できなければ送信せず中止する。UUIDは認証・認可の資格情報にしない。追加APIは不要。M3-03で同名の選択、取消、選択後の無効化による拒否をブラウザで確認する。
 
 ## 影響と検証
 
