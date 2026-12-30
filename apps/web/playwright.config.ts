@@ -8,6 +8,7 @@ export default defineConfig({
     ? `${process.env.TEST_PRIVATE_OUTPUT}/playwright`
     : 'test-results/playwright',
   reporter: [
+    ['./e2e/private-diagnostics.ts'],
     [
       'junit',
       {

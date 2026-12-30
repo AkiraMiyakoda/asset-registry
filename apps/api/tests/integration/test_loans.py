@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 from queue import Queue
 from threading import Event
 from uuid import UUID, uuid4
@@ -9,6 +10,8 @@ from sqlalchemy import event, text
 
 from app.api.asset_models import MAX_VERSION as L
 from tests.conftest import eventually
+from tests.inspect_e2e import api_time
+from tests.integration import operation_ledger
 from tests.integration.test_assets import (
     BODY,
     OTHER,
@@ -183,15 +186,20 @@ def test_boundaries(stores):
                     assert before == after
                 else:
                     assert r.status_code == 200 and r.json()["version"] == version + 1
-                    assert (
-                        r.json()["status"] == target and r.json()["updated_at"] != obj["updated_at"]
-                    )
+                    assert r.json()["status"] == target
+                    (stored,) = [row for row in after[0] if str(row.id) == obj["id"]]
+                    assert api_time(r.json()["updated_at"]) == stored.updated_at
                     assert len(after[2]) == len(before[2]) + 1
                     if op not in {"checkout", "return"}:
                         assert before[1] == after[1]
                     else:
                         assert before[1] != after[1]
-                    audit = records(stores)[-1]
+                    (audit,) = [
+                        row
+                        for row in records(stores)
+                        if row["request_id"] == UUID(r.headers["x-request-id"])
+                        and str(row["target_id"]) == obj["id"]
+                    ]
                     assert audit["request_id"] == UUID(r.headers["x-request-id"])
                     assert (
                         audit["details"]["previous_version"] == version
@@ -525,7 +533,13 @@ def test_revocation_after_business(stores):
         other.result()
         event.remove(engine, "after_cursor_execute", pause)
         assert c.get(url).status_code == 401
-        assert records(stores)[-1]["action"] == "asset.maintenance_started"
+        (started,) = [
+            row
+            for row in records(stores)
+            if row["request_id"] == UUID(win.result().headers["x-request-id"])
+            and str(row["target_id"]) == url.rsplit("/", 1)[1]
+        ]
+        assert started["action"] == "asset.maintenance_started"
 
 
 def test_member_edges_and_broken_state(stores):
@@ -562,3 +576,199 @@ def test_member_edges_and_broken_state(stores):
         finally:
             with stores.begin() as conn:
                 conn.execute(text("UPDATE asset_registry.assets SET status='RETIRED'"))
+
+
+def check_disclosure(detail, pages, expected, hidden, logs):
+    assert detail["current_loan"] == {"is_mine": False}
+    assert pages == expected
+    for value in (hidden["id"], hidden["borrower"]["id"], hidden["borrower"]["display_name"]):
+        assert value not in str(detail) + str(pages) + logs
+    # Asset timestamps may legitimately equal checkout time. Only allow the
+    # member detail schema, and only the exact independently seeded own rows.
+    assert set(detail) == {
+        "id",
+        "asset_code",
+        "name",
+        "category",
+        "status",
+        "updated_at",
+        "created_at",
+        "version",
+        "manufacturer",
+        "model",
+        "serial_number",
+        "notes",
+        "current_loan",
+    }
+    assert hidden["checked_out_at"] not in logs
+
+
+@pytest.mark.parametrize(("delta", "small"), [(1, False), (-1, True), (0, True), (0, False)])
+def test_other_loans_do_not_move_member_pages(stores, caplog, monkeypatch, delta, small):
+    import logging
+
+    caplog.set_level(logging.INFO, logger="uvicorn.error")
+    with stores.begin() as conn:
+        conn.execute(
+            text("UPDATE asset_registry.users SET role='MEMBER' WHERE email=:e"), {"e": OTHER}
+        )
+    with browser() as (admin, _), browser(True) as (member, _):
+        url = create(admin)
+        history = "/api/v1/loans"
+        asset = url.rsplit("/", 1)[1]
+        keys = sorted(uuid4() for _ in range(3))
+        other = keys.pop(0 if small else -1)
+        base = datetime(2025, 1, 1, 0, 0, 0, 123456, tzinfo=UTC)
+        end = base + timedelta(seconds=2)
+
+        def stamp(t):
+            return t.isoformat().replace("+00:00", "Z")
+
+        def checkout(client, version, key):
+            # Only the first issuance in checkout is the loan. Keep the ledger's
+            # purpose, confirmation and rollback checks for every generated ID.
+            with monkeypatch.context() as m:
+                planned = [key]
+                m.setattr(operation_ledger, "uuid4", lambda: planned.pop() if planned else uuid4())
+                assert operate(stores, client, url, "checkout", version).status_code == 200
+            assert stores.ledger.loans[str(key)]["borrower"] == me(client)
+
+        for v, key in zip((1, 3), keys, strict=True):
+            checkout(member, v, key)
+            assert operate(stores, member, url, "return", v + 1).status_code == 200
+            with stores.begin() as conn:
+                conn.execute(
+                    text(
+                        "UPDATE asset_registry.loans SET checked_out_at=:t,returned_at=:end WHERE id=:id"
+                    ),
+                    dict(t=base, end=end, id=key),
+                )
+
+        expected = [
+            dict(
+                total=2,
+                page=i,
+                page_size=1,
+                items=[]
+                if key is None
+                else [
+                    dict(
+                        id=str(key),
+                        borrower="SELF",
+                        checked_out_at=stamp(base),
+                        returned_at=stamp(end),
+                        asset=dict(id=asset, asset_code="TEST", name=BODY["name"]),
+                    )
+                ],
+            )
+            for i, key in enumerate([*reversed(keys), None], 1)
+        ]
+
+        def visible():
+            pages = []
+            for i in (1, 2, 3):
+                r = member.get(history, params={"page": i, "page_size": 1})
+                assert r.status_code == 200 and r.json()["total"] == 2
+                assert len(r.json()["items"]) == int(i < 3)
+                pages.append(r.json())
+            assert pages[0]["items"][0]["id"] != pages[1]["items"][0]["id"]
+            invalid = member.get(history + "?page=0")
+            assert invalid.status_code == 422
+            error = invalid.json()
+            assert error.pop("request_id") == invalid.headers["x-request-id"]
+            return pages, error
+
+        baseline = visible()
+        assert baseline[0] == expected
+        checkout(admin, 5, other)
+        when = base + timedelta(seconds=delta)
+        with stores.begin() as conn:
+            conn.execute(
+                text("UPDATE asset_registry.loans SET checked_out_at=:t WHERE id=:id"),
+                dict(t=when, id=other),
+            )
+        all_rows = admin.get(history).json()["items"]
+        order = sorted([(base, k) for k in keys] + [(when, other)], reverse=True)
+        assert [(api_time(row["checked_out_at"]), UUID(row["id"])) for row in all_rows] == order
+        account = admin.get("/api/v1/auth/me").json()["user"]
+        (active,) = [
+            row
+            for row in all_rows
+            if row["id"] == str(other)
+            and row["asset"]["id"] == asset
+            and row["borrower"]["id"] == account["id"]
+            and row["returned_at"] is None
+        ]
+        assert active["borrower"]["display_name"] == account["display_name"]
+        assert sum(row["returned_at"] is None for row in all_rows) == 1
+        detail_response = member.get(url)
+        assert detail_response.status_code == 200
+        detail = detail_response.json()
+        # Even a legitimate asset timestamp can equal the hidden loan timestamp.
+        (stored,) = state(stores)[0]
+        for field in ("created_at", "updated_at"):
+            assert api_time(detail[field]) == getattr(stored, field)
+        for field in (
+            "name",
+            "category",
+            "asset_code",
+            "manufacturer",
+            "model",
+            "serial_number",
+            "notes",
+        ):
+            assert detail[field] == getattr(stored, field)
+        assert detail["id"] == asset and detail["version"] == 6 and detail["status"] == "ON_LOAN"
+        pages, error = visible()
+        assert error == baseline[1]
+        check_disclosure(detail, pages, expected, active, caplog.text)
+        with pytest.raises(AssertionError):
+            check_disclosure(
+                detail | {"current_loan": {"is_mine": False, "checked_out_at": stamp(when)}},
+                pages,
+                expected,
+                active,
+                caplog.text,
+            )
+        with pytest.raises(AssertionError):
+            check_disclosure(
+                detail, [pages[0] | {"items": [active]}, *pages[1:]], expected, active, caplog.text
+            )
+        before = state(stores)
+        assert member.post(url + "/return", json={"version": 6}).status_code == 403
+        assert admin.post(url + "/return", json={"version": 4}).status_code == 409
+        assert state(stores) == before
+        assert visible() == baseline
+        assert operate(stores, admin, url, "return", 6).status_code == 200
+        assert visible() == baseline
+        check_disclosure(detail, baseline, (expected, error), active, caplog.text)
+
+
+def test_edit_across_real_transitions(stores):
+    with browser() as (admin, _):
+        summary = "/api/v1/dashboard"
+        assert admin.get(summary).json()["total"] == 0
+        url = create(admin)
+        for version, status, op in [
+            (1, "AVAILABLE", "checkout"),
+            (3, "ON_LOAN", "return"),
+            (5, "AVAILABLE", "start-maintenance"),
+            (7, "MAINTENANCE", "retire"),
+            (9, "RETIRED", None),
+        ]:
+            counts = admin.get(summary).json()
+            assert counts["total"] == counts["by_status"][status] == 1
+            before = state(stores)
+            assert admin.patch(url, json={"version": version, "status": status}).status_code == 422
+            assert state(stores) == before
+            patch = {"version": version, "name": f"訂正{version}"}
+            changed = admin.patch(url, json=patch)
+            assert changed.status_code == 200 and changed.json()["status"] == status
+            assert changed.json()["version"] == version + 1
+            after = state(stores)
+            assert before[1] == after[1] and len(after[2]) == len(before[2]) + 1
+            assert admin.get(summary).json() == counts
+            assert admin.patch(url, json=patch | {"version": version + 1}).status_code == 200
+            assert state(stores) == after
+            if op:
+                assert operate(stores, admin, url, op, version + 1).status_code == 200
