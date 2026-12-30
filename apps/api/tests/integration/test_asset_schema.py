@@ -198,7 +198,9 @@ def test_joint_cleanup(schema, phase):
 
     try:
         with owned_auth_data(db, "fixture", assets) as owner:
-            key = assets.issue()
+            key = assets.issue("asset")
+            audit_id = assets.issue("audit")
+            request = uuid4()
             schema.execute(
                 text("""INSERT INTO asset_registry.assets(id,asset_code,name,category)
                 VALUES(:key,'TEST','fixture','fixture')"""),
@@ -206,13 +208,25 @@ def test_joint_cleanup(schema, phase):
             )
             schema.execute(
                 text("""INSERT INTO asset_registry.audit_logs
-                (id,actor_id,action,target_type,target_id,request_id,occurred_at)
-                VALUES(:id,:actor,'asset.created','asset',:target,gen_random_uuid(),now())"""),
+                (id,actor_id,action,target_type,target_id,request_id,occurred_at,details)
+                VALUES(:id,:actor,'asset.created','asset',:target,:request,now(),jsonb_build_object('status','AVAILABLE','version',1))"""),
                 {
-                    "id": assets.issue(),
+                    "id": audit_id,
+                    "request": request,
                     "actor": owner,
                     "target": uuid4() if phase == "audit" else key,
                 },
+            )
+            assets.operations.append(
+                dict(
+                    outcome="confirmed",
+                    action="asset.created",
+                    asset=str(key),
+                    actor=str(owner),
+                    request=str(request),
+                    audit=str(audit_id),
+                    details=dict(status="AVAILABLE", version=1),
+                )
             )
             schema.execute(
                 text("""INSERT INTO asset_registry.sessions

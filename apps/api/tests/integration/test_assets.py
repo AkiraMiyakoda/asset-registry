@@ -10,7 +10,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import event, text
 
 from app.api import assets as routes
-from app.api import loans
 from app.api.asset_models import MAX_VERSION
 from app.main import create_app
 from tests.conftest import eventually
@@ -30,8 +29,7 @@ OTHER = "second@example.com"
 @pytest.fixture
 def stores(compose, monkeypatch, tmp_path):
     assets = AssetFixture(OTHER)
-    monkeypatch.setattr(routes, "uuid4", assets.issue)
-    monkeypatch.setattr(loans, "uuid4", assets.issue)
+    assets.install(monkeypatch)
     with isolated_environment(monkeypatch, tmp_path, assets) as (_, db):
         db.ledger = assets
         yield db
@@ -50,6 +48,7 @@ def browser(second=False):
         client.headers["X-CSRF-Token"] = client.get("/api/v1/auth/csrf").json()["csrf_token"]
         for _ in range(2):
             assert client.get("/api/v1/auth/me").json() == r.json()
+        setattr(client, "fixture_actor", r.json()["user"]["id"])
         yield client, r.json()["session_epoch"]
 
 
@@ -480,7 +479,7 @@ def remember(db, client, url, op, actor, result, borrower):
         (key,) = [
             h["id"] for h in history if h["asset"]["id"] == asset and h["returned_at"] is None
         ]
-        assert UUID(key) in db.ledger.generated and key not in ledger
+        assert key in db.ledger.issued["loan"] and key not in ledger
         ledger[key] = dict(
             asset=asset,
             borrower=borrower,

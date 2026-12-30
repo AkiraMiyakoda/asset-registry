@@ -75,3 +75,7 @@ M106-05 の追加失敗注入5種類は未実施のまま再実行・代替な�
 [ドラフトPR #30](https://github.com/AkiraMiyakoda/asset-registry/pull/30) の実装コミット `9d627e6866223cb53b4f4eff2cca46ff8a71bca8` に対する [CI 52701318903](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52701318903) は Web quality、API quality、API contract、PostgreSQL integration、Chromium E2E、Dependency audit、Secret scan の7件すべて成功した。
 
 api-results、integration-results、web-results、e2e-results の4件で対象SHA、SHA-256、ZIP整合性とXMLを照合。API合算317件のうちPostgreSQL統合112件、差引205件が単体。Web単体79件、Chromium 21件を加え重複除外417件。失敗・エラー・スキップ0件。行の実行数と総数はAPI 1,224/1,287、Web 481/519でローカルと一致。git diff --check とローカルの秘密情報検査にも合格した。独立レビュー判定は含まない。
+
+## 第1回独立レビュー後の補足
+
+上記は第1回対象 `80bc4546d598ac5861e4f4858c7f961022589ea4` までの実績。共通枠の検査に合格した後も、発行済み識別子と確定した業務監査の照合に不足があった。管理者が M302-01・02 を必須修正に採用した。[修正内容と再検証結果](m3-02-review-01-response.md)を参照。解消の最終判定は第2回独立レビューに委ねる。

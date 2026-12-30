@@ -12,7 +12,7 @@ from app.auth.security import HASH
 from app.auth.service import GLOBAL_KEY
 from app.cli.bootstrap_admin import create_admin
 from app.persistence.database import DatabaseSettings, create_database_engine
-from tests.loan_guard import identity, lock_stores, verify_global_limit, verify_loans
+from tests.loan_guard import identity, lock_stores, verify_global_limit, verify_operations
 
 
 def isolated_port() -> int:
@@ -84,7 +84,7 @@ def ownership(conn):
     return [users[0].id, users[1].id, markers[0].id, identity(conn)]
 
 
-def cleanup(conn, owner, expected, loans=None):
+def cleanup(conn, owner, expected, loans=None, operations=None):
     verify_global_limit(conn)
     if ownership(conn) != owner:
         raise RuntimeError("E2E owner changed")
@@ -109,7 +109,7 @@ def cleanup(conn, owner, expected, loans=None):
         )
     ):
         raise RuntimeError("Unexpected business data")
-    verify_loans(conn, loans, owner[:2], actual)
+    verify_operations(conn, operations, actual, owner[:2], loans)
     conn.execute(text("DELETE FROM asset_registry.loans"))
     conn.execute(text("DELETE FROM asset_registry.assets"))
     conn.execute(text("DELETE FROM asset_registry.audit_logs"))
@@ -149,6 +149,7 @@ def main():
                     json.loads(os.environ["TEST_E2E_OWNER"]),
                     json.loads(os.environ["TEST_E2E_ASSETS"]),
                     json.loads(os.environ["TEST_E2E_LOANS"]),
+                    json.loads(os.environ["TEST_E2E_OPERATIONS"]),
                 )
                 return
             verify_global_limit(conn)

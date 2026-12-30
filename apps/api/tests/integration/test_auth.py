@@ -3,8 +3,6 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
-from dataclasses import dataclass
-from dataclasses import field as data_field
 from datetime import datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
@@ -27,6 +25,7 @@ from app.cli.bootstrap_admin import create_admin
 from app.main import create_app
 from app.persistence.database import DatabaseSettings, create_database_engine
 from tests import loan_guard
+from tests.integration.operation_ledger import AssetFixture as AssetFixture
 
 ORIGIN = "http://127.0.0.1:5173"
 EMAIL = "integration@example.com"
@@ -46,22 +45,8 @@ def bootstrap_marker(conn, marker):
     ).one_or_none()
 
 
-@dataclass
-class AssetFixture:
-    email: str
-    second: UUID = data_field(default_factory=uuid4)
-    loans: dict = data_field(default_factory=dict)
-    generated: set[UUID] = data_field(default_factory=set)
-
-    def issue(self) -> UUID:
-        key = uuid4()
-        self.generated.add(key)
-        return key
-
-
 def verify_stores(conn, owner, marker, baseline, assets: AssetFixture | None):
     users = {owner: EMAIL}
-    generated = set() if assets is None else assets.generated
     if assets is not None:
         users[assets.second] = assets.email
     actual = dict(conn.execute(text("SELECT id,email FROM asset_registry.users")).tuples().all())
@@ -83,20 +68,17 @@ def verify_stores(conn, owner, marker, baseline, assets: AssetFixture | None):
         )
     ):
         raise RuntimeError("Authentication fixture ownership lost")
-    if assets and not {UUID(k) for k in assets.loans} <= generated:
-        raise RuntimeError("Unissued loan")
-    ids = set(conn.scalars(text("SELECT id FROM asset_registry.assets")))
-    logs = conn.execute(
-        text("SELECT id,target_id,action FROM asset_registry.audit_logs WHERE target_type='asset'")
-    ).all()
-    created = [target for _, target, action in logs if action == "asset.created"]
-    if (
-        not ids <= generated
-        or len(created) != len(ids)
-        or set(created) != ids
-        or any(key not in generated or key in ids or target not in ids for key, target, _ in logs)
-    ):
-        raise RuntimeError("Asset fixture ownership lost")
+    ids = dict(
+        conn.execute(text("SELECT id::text,asset_code FROM asset_registry.assets")).tuples().all()
+    )
+    loan_guard.verify_operations(
+        conn,
+        assets.operations if assets else [],
+        ids,
+        set(map(str, users)),
+        assets.loans if assets else {},
+        assets.issued if assets else None,
+    )
 
 
 @contextmanager
@@ -150,12 +132,6 @@ def recover_auth(conn, stores, owner, marker, baseline, assets):
     if lock_stores(conn) != stores:
         raise RuntimeError("Authentication fixture ownership lost")
     verify_stores(conn, owner, marker, baseline, assets)
-    loan_guard.verify_loans(
-        conn,
-        assets.loans if assets else {},
-        set(map(str, [owner, assets.second] if assets else [owner])),
-        set(map(str, assets.generated)) if assets else set(),
-    )
     conn.execute(text("DELETE FROM asset_registry.loans"))
     conn.execute(text("DELETE FROM asset_registry.assets"))
     conn.execute(text("DELETE FROM asset_registry.audit_logs"))

@@ -39,6 +39,7 @@ def prepare_cleanup(conn, monkeypatch):
     seed_e2e.main()
     monkeypatch.delenv("TEST_AUTH_PASSWORD")
     monkeypatch.setenv("TEST_E2E_OWNER", json.dumps(seed_e2e.ownership(conn)))
+    monkeypatch.setenv("TEST_E2E_OPERATIONS", "[]")
     monkeypatch.setenv("TEST_E2E_LOANS", "{}")
     monkeypatch.setenv("TEST_E2E_ASSETS", "{}")
     conn.execute(text("UPDATE asset_registry.login_limits SET attempts=2 WHERE scope='global'"))
