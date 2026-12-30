@@ -8,7 +8,7 @@ A human maintainer approves the requirements and design, decides which risks to 
 
 ## Progress and quality metrics
 
-**The maintainer approved the M3-01 design on December 30, 2026.** [Draft PR #26](https://github.com/AkiraMiyakoda/asset-registry/pull/26) awaits a final diff check and merge into main. [Two independent design reviews](docs/reviews/m3-01-summary.md) covered the loan design and follow-up changes. Loans, returns, maintenance and retirement workflows are not yet implemented.
+**On December 30, 2026, the maintainer approved completion of the M3-01 design phase in [PR #26](https://github.com/AkiraMiyakoda/asset-registry/pull/26).** [Two independent design reviews](docs/reviews/m3-01-summary.md) covered the loan design and follow-up changes. Loans, returns, maintenance and retirement workflows are not yet implemented.
 
 Authentication, asset management, search and the dashboard are available through the Web UI and API as of [M2](docs/reviews/m2-04-summary.md). The tests below cover existing features.
 

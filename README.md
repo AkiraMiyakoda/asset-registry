@@ -8,7 +8,7 @@ Asset Registry は、架空の小規模企業の備品を管理する Web アプ
 
 ## 開発状況と品質実績
 
-**2026年12月30日、管理者が M3-01 の設計工程の完了を承認しました。** [ドラフトPR #26](https://github.com/AkiraMiyakoda/asset-registry/pull/26) は最終差分確認と main へのマージ待ちです。[独立設計レビュー2回](docs/reviews/m3-01-summary.md)で貸出設計と指摘対応を確認しました。貸出・返却・メンテナンス・除籍の業務操作は未実装です。
+**2026年12月30日、管理者は [PR #26](https://github.com/AkiraMiyakoda/asset-registry/pull/26) の対象である M3-01 の設計工程の完了を承認しました。** [独立設計レビュー2回](docs/reviews/m3-01-summary.md)で貸出設計と指摘対応を確認しました。貸出・返却・メンテナンス・除籍の業務操作は未実装です。
 
 [M2](docs/reviews/m2-04-summary.md) までに認証、資産管理、検索、ダッシュボードの画面と API を実装しました。以下のテスト実績は既存機能の回帰結果です。
 
