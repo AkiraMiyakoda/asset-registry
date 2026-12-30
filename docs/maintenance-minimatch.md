@@ -33,4 +33,10 @@ npm update minimatch --package-lock-only --ignore-scripts --before=2026-12-25T21
 - 固定ツールを一時領域に用意してuv 0.13.9・CPython 3.14.11でuv sync --lockedを実行。scripts/check-runtime.sh成功。更新後のapps/webでnpm ci、npm auditが成功し検出0件。scripts/check-dependencies.shも成功し、Pythonは68件・スキップ0件・検出0件。
 - Webのnpm run check（整形・Lint・型・ビルド）、npm run test:coverageが成功。79件、行481/519（92.67%）。APIはRuff検査・整形確認、mypy、pytest tests/unitが成功（188件、警告1件）。scripts/check-contract.shでOpenAPI・TypeScript生成型とも差分なし。
 - scripts/test-db.sh のintegration、coverage、e2eを隔離Docker環境で実施。実PostgreSQL統合89件、API合算277件、Chromium 21件が成功。API行1,023/1,081（94.63%）。Webを含む重複除外合計は277＋79＋21＝377件で、[M2基準](m2-04-verification.md#人間による最終承認)と一致した。既存の未検証範囲は維持した。
-- コミット後の秘密情報検査と必須CIは保守PRで追跡する。[開発記録](development-log-2026-12-30-maintenance.md)と併せて独立レビュー・人間の最終承認を待つ。
+- 承認対象の秘密情報検査は検出なし。[必須CI](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52681070355)は7/7成功。公開成果物4件の再集計結果もローカル実測と一致した。
+
+## 人間による最終承認
+
+2026-12-30、管理者は[PR #28](https://github.com/AkiraMiyakoda/asset-registry/pull/28)の `eddc3e561e88911b1ea2f0527c411a01592f5237` について、[第1回独立レビュー公開概要](reviews/minimatch-summary.md)に示す2件の限定更新、ロックの独立再生成、ライセンス照合、通常回帰377件成功と監査結果を確認し、脆弱性対応の完了を承認した。指摘0件、必須修正なしの判定を受け、第2回独立レビューは行わない。
+
+初回E2Eの個別エラー原因は未確定。管理者は[検証環境の調整と再実行](reviews/minimatch-summary.md#独立検証の経緯)を含む結果を受け入れ、残存リスクと未検証事項の引継ぎを承認した。[開発記録](development-log-2026-12-30-maintenance.md)と公開概要を含む最終文書差分の確認およびマージの承認は別に行う。
