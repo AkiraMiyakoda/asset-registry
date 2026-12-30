@@ -35,6 +35,13 @@ export type Users = {
   loans: LoanLedger;
   ids: () => string[];
   disableMember: () => void;
+  checkSnapshot: (snapshot: {
+    id: string;
+    version: number;
+    status: string;
+    updated_at: string;
+    history: unknown[];
+  }) => void;
   observe: (
     page: Page,
     dropAfterCommit?: (result: APIResponse) => Promise<void>,
@@ -124,6 +131,24 @@ export const test = base.extend<{ users: Users; sameName: boolean }>({
         });
         await finish(result);
         if (!result.ok()) throw new Error('State operation rejected');
+      },
+      checkSnapshot(snapshot) {
+        execFileSync(
+          'uv',
+          ['run', '--locked', 'python', '-m', 'tests.inspect_e2e'],
+          {
+            cwd: apiDir,
+            input: JSON.stringify({
+              ...snapshot,
+              owner: JSON.parse(owner),
+              assets: users.assets,
+              loans: users.loans,
+              operations,
+            }),
+            stdio: ['pipe', 'ignore', 'ignore'],
+            timeout: 15000,
+          },
+        );
       },
       ids: () => JSON.parse(owner).slice(0, 2),
       disableMember: () => {

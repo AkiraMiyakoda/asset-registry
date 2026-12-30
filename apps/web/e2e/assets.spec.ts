@@ -1063,6 +1063,14 @@ test('two committed operations with lost downstream responses refresh independen
   expect(calls[0]).toBe('detail');
   expect(calls[1]).toBe('checkout');
   expect(calls.slice(2).sort()).toEqual(['detail', 'history']);
+  // Use a separate tab so the original detail and history remain mounted.
+  const observer = await page.context().newPage();
+  try {
+    await detail(observer, asset);
+    await checkDistribution(observer, asset, 'ON_LOAN');
+  } finally {
+    await observer.close();
+  }
   await button(page, '返却').click();
   await button(page, '返却を確定').click();
   await waiting.promise;
@@ -1081,6 +1089,11 @@ test('two committed operations with lost downstream responses refresh independen
   expect(calls[4]).toBe('return');
   expect(calls.slice(5).sort()).toEqual(['detail', 'history']);
   expect(new Set(upstream).size).toBe(2);
+  await checkDistribution(page, asset, 'AVAILABLE');
+  expect(calls.filter((x) => x === 'checkout' || x === 'return')).toEqual([
+    'checkout',
+    'return',
+  ]);
   expect(Object.values(users.loans)).toEqual([
     {
       asset,
@@ -1123,6 +1136,155 @@ for (const updated_at of ['2026-02-30T10:00:00Z', '2026-12-01T10:00:00']) {
       await expect(page.getByText(/完了しました/)).toHaveCount(0);
       expect(calls.sort()).toEqual(['detail', 'history', 'post']);
       expect(users.loans).toEqual({});
+    },
+  );
+}
+
+// One asset, no concurrent writes. Expectations come from the scenario, not the API.
+const labels = {
+  AVAILABLE: '利用可能',
+  ON_LOAN: '貸出中',
+  MAINTENANCE: 'メンテナンス中',
+  RETIRED: '廃棄・除籍済み',
+} as const;
+type State = keyof typeof labels;
+
+async function checkDistribution(p: Page, id: string, state: State) {
+  const counts = { AVAILABLE: 0, ON_LOAN: 0, MAINTENANCE: 0, RETIRED: 0 };
+  counts[state] = 1;
+  const dashboard = await p.request.get('/api/v1/dashboard');
+  expect(await dashboard.json()).toEqual({ total: 1, by_status: counts });
+  for (const status of ['', ...Object.keys(labels)]) {
+    await p.getByRole('link', { name: 'ダッシュボード' }).click();
+    const card = p.locator(
+      status ? '.card:has(.' + status + ') strong' : '.summary-total strong',
+    );
+    const n = !status || status === state ? 1 : 0;
+    await expect(card).toHaveText(n + '件');
+    const response = p.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === path && r.request().method() === 'GET',
+    );
+    await card.click();
+    const result = await response;
+    expect(new URL(result.url()).searchParams.get('status')).toBe(
+      status || null,
+    );
+    expect(await result.json()).toMatchObject({
+      total: n,
+      items: n ? [{ id, status: state }] : [],
+    });
+    if (n) await expect(p.locator('tbody tr')).toContainText([labels[state]]);
+    else
+      await expect(
+        p.getByText('条件に一致する資産はありません。'),
+      ).toBeVisible();
+  }
+}
+
+for (const maintenance of [false, true]) {
+  test(
+    'cross-check state, loans, audit and both dashboards before retirement from ' +
+      (maintenance ? 'maintenance' : 'available'),
+    async ({ page, users, browser, baseURL }) => {
+      test.setTimeout(120_000);
+      const [asset] = await prepare(page, users);
+      if (!asset) throw new Error('Missing fixture asset');
+      const id = asset;
+      const member = await browser.newPage({ baseURL });
+      try {
+        await login(member, users.other, true);
+        await users.observe(member);
+        const steps: [Page, string, string, State][] = maintenance
+          ? [
+              [page, 'メンテナンス開始', 'start-maintenance', 'MAINTENANCE'],
+              [page, '除籍', 'retire', 'RETIRED'],
+            ]
+          : [
+              [member, '貸出', 'checkout', 'ON_LOAN'],
+              [page, '返却', 'return', 'AVAILABLE'],
+              [page, 'メンテナンス開始', 'start-maintenance', 'MAINTENANCE'],
+              [page, 'メンテナンス終了', 'end-maintenance', 'AVAILABLE'],
+              [page, '除籍', 'retire', 'RETIRED'],
+            ];
+        let version = 1;
+        let updated_at = (
+          await (await page.request.get(path + '/' + id)).json()
+        ).updated_at;
+        async function inspect(status: State) {
+          const hasHistory = !maintenance && version >= 2;
+          for (const p of [page, member]) {
+            const data = await (await p.request.get(path + '/' + id)).json();
+            expect(data).toMatchObject({ id, status, version, updated_at });
+            if (status === 'ON_LOAN') {
+              if (p === member)
+                expect(data.current_loan).toEqual({ is_mine: true });
+              else expect(data.current_loan.borrower.id).toBe(users.ids()[1]);
+            } else expect(data.current_loan).toBeNull();
+            await detail(p, id);
+            await expect(p.locator('.badge.' + status).first()).toHaveText(
+              labels[status],
+            );
+            const history = await (await p.request.get('/api/v1/loans')).json();
+            expect(history.total).toBe(Number(hasHistory));
+            expect(history.items).toHaveLength(history.total);
+            await p.getByRole('link', { name: '貸出履歴' }).click();
+            if (hasHistory) {
+              const loan = history.items[0];
+              expect(loan.id).toBe(Object.keys(users.loans)[0]);
+              expect(p === member ? loan.borrower : loan.borrower.id).toBe(
+                p === member ? 'SELF' : users.ids()[1],
+              );
+              expect(loan.returned_at === null).toBe(status === 'ON_LOAN');
+              await expect(p.locator('article')).toContainText('EQ-001');
+              await expect(p.locator('article .badge')).toHaveText(
+                status === 'ON_LOAN' ? '貸出中' : '返却済み',
+              );
+            } else
+              await expect(p.getByText('貸出履歴はありません。')).toBeVisible();
+            if (p === page)
+              users.checkSnapshot({
+                id: data.id,
+                version,
+                status,
+                updated_at,
+                history: history.items,
+              });
+            await checkDistribution(p, data.id, status);
+          }
+        }
+        await inspect('AVAILABLE');
+        for (const [actor, label, op, status] of steps) {
+          await detail(actor, id);
+          const [response] = await Promise.all([
+            actor.waitForResponse(
+              (r) =>
+                new URL(r.url()).pathname === path + '/' + id + '/' + op &&
+                r.request().method() === 'POST',
+            ),
+            operate(actor, label),
+          ]);
+          expect(response.status()).toBe(200);
+          expect(response.request().postDataJSON().version).toBe(version);
+          const row = await response.json();
+          version++;
+          expect(row).toMatchObject({ id, version, status });
+          expect(row.updated_at).not.toBe(updated_at);
+          if (op === 'checkout' || op === 'return') {
+            expect(Object.values(users.loans)).toMatchObject([
+              {
+                actor: users.ids()[1],
+                borrower: users.ids()[1],
+                returned: op === 'checkout' ? null : users.ids()[0],
+              },
+            ]);
+          }
+          updated_at = row.updated_at;
+          await inspect(status);
+        }
+      } finally {
+        await member.close();
+      }
     },
   );
 }

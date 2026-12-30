@@ -562,3 +562,80 @@ def test_member_edges_and_broken_state(stores):
         finally:
             with stores.begin() as conn:
                 conn.execute(text("UPDATE asset_registry.assets SET status='RETIRED'"))
+
+
+def test_other_loans_do_not_move_member_pages(stores, caplog):
+    import logging
+
+    caplog.set_level(logging.INFO, logger="uvicorn.error")
+    with stores.begin() as conn:
+        conn.execute(
+            text("UPDATE asset_registry.users SET role='MEMBER' WHERE email=:e"), {"e": OTHER}
+        )
+    with browser() as (admin, _), browser(True) as (member, _):
+        url = create(admin)
+        history = "/api/v1/loans"
+        for v in (1, 3):
+            assert operate(stores, member, url, "checkout", v).status_code == 200
+            assert operate(stores, member, url, "return", v + 1).status_code == 200
+
+        def visible():
+            pages = []
+            for i in (1, 2, 3):
+                r = member.get(history, params={"page": i, "page_size": 1})
+                assert r.status_code == 200 and r.json()["total"] == 2
+                assert len(r.json()["items"]) == int(i < 3)
+                pages.append(r.json())
+            assert pages[0]["items"][0]["id"] != pages[1]["items"][0]["id"]
+            invalid = member.get(history + "?page=0")
+            assert invalid.status_code == 422
+            error = invalid.json()
+            assert error.pop("request_id") == invalid.headers["x-request-id"]
+            return pages, error
+
+        baseline = visible()
+        assert operate(stores, admin, url, "checkout", 5).status_code == 200
+        all_rows = admin.get(history).json()["items"]
+        assert [r["returned_at"] is None for r in all_rows] == [True, False, False]
+        active = all_rows[0]
+        detail = member.get(url)
+        assert detail.json()["current_loan"] == {"is_mine": False}
+        before = state(stores)
+        assert member.post(url + "/return", json={"version": 6}).status_code == 403
+        assert admin.post(url + "/return", json={"version": 4}).status_code == 409
+        assert state(stores) == before
+        assert visible() == baseline
+        assert operate(stores, admin, url, "return", 6).status_code == 200
+        assert visible() == baseline
+        for value in (me(admin), active["borrower"]["display_name"], active["checked_out_at"]):
+            assert value not in detail.text + str(baseline) + caplog.text
+
+
+def test_edit_across_real_transitions(stores):
+    with browser() as (admin, _):
+        summary = "/api/v1/dashboard"
+        assert admin.get(summary).json()["total"] == 0
+        url = create(admin)
+        for version, status, op in [
+            (1, "AVAILABLE", "checkout"),
+            (3, "ON_LOAN", "return"),
+            (5, "AVAILABLE", "start-maintenance"),
+            (7, "MAINTENANCE", "retire"),
+            (9, "RETIRED", None),
+        ]:
+            counts = admin.get(summary).json()
+            assert counts["total"] == counts["by_status"][status] == 1
+            before = state(stores)
+            assert admin.patch(url, json={"version": version, "status": status}).status_code == 422
+            assert state(stores) == before
+            patch = {"version": version, "name": f"訂正{version}"}
+            changed = admin.patch(url, json=patch)
+            assert changed.status_code == 200 and changed.json()["status"] == status
+            assert changed.json()["version"] == version + 1
+            after = state(stores)
+            assert before[1] == after[1] and len(after[2]) == len(before[2]) + 1
+            assert admin.get(summary).json() == counts
+            assert admin.patch(url, json=patch | {"version": version + 1}).status_code == 200
+            assert state(stores) == after
+            if op:
+                assert operate(stores, admin, url, op, version + 1).status_code == 200
