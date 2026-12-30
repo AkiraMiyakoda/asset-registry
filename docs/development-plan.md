@@ -83,9 +83,9 @@ M1-05 の認証基盤は [Issue #5](https://github.com/AkiraMiyakoda/asset-regis
 |---|---|---|
 |M3-1|M3-01|調査・設計・自己検証。[第2回で両件Resolved](reviews/m3-01-summary.md#第2回)。[2026-12-30に完了承認](m3-01-design.md#人間による最終承認)|
 |M3-1|M3-02|[2026-12-30に完了承認](m3-02-verification.md#人間による最終承認)。[独立レビュー2回](reviews/m3-02-summary.md)。移行、業務API・監査、契約と型、実DB競合。M301-01の[6表保護と実DB検証](test-strategy.md#共通枠と回収の検証)を統合試験・E2E双方で実施|
-|M3-1|M3-03|2026-12-30 [完了承認](m3-03-verification.md#人間による最終承認)（[独立レビュー2回](reviews/m3-03-summary.md)、3件解消）。M3-04は正式完了後の別途指示で開始。詳細操作・履歴、M301-02の[本人UUID確認と同名候補の照合・中止](m3-01-design.md#同名の貸出先の照合)を画面実装しWeb単体・Chromiumで検証|
-|M3-1|M3-04|[Issue #33](https://github.com/AkiraMiyakoda/asset-registry/issues/33)で[総合検証](m3-04-verification.md)。M3-1の完了判定は独立レビューと管理者承認後|
-|M3-2|M3-05|ユーザー管理設計、最後のADMIN、無効化、再有効化、失効|
+|M3-1|M3-03|2026-12-30 [完了承認](m3-03-verification.md#人間による最終承認)（[独立レビュー2回](reviews/m3-03-summary.md)、3件解消）。詳細操作・履歴、M301-02の[本人UUID確認と同名候補の照合・中止](m3-01-design.md#同名の貸出先の照合)を画面実装しWeb単体・Chromiumで検証|
+|M3-1|M3-04|[Issue #33](https://github.com/AkiraMiyakoda/asset-registry/issues/33)で[総合検証](m3-04-verification.md)。2026-12-30 [M3-04・M3-1完了承認](m3-04-verification.md#人間による最終承認)。[独立レビュー2回](reviews/m3-04-summary.md)で3件解消。M3全体の判定はM3-08|
+|M3-2|M3-05|ユーザー管理の調査・設計。貸出中の無効化禁止を引き継ぎ、最後のADMIN、無効化、再有効化、失効|
 |M3-2|M3-06|管理API・全端末失効。貸出と管理APIの競合を実証。[M302-03・04](reviews/m3-02-summary.md#受容条件と再評価)の単一取引とエンジン寿命の前提を再確認し、変化時は改善の要否を管理者に提示|
 |M3-2|M3-07|管理画面、利用者切替・失効導線|
 |M3-2|M3-08|M3-2とM3全体の受入、工程間の競合と回帰|

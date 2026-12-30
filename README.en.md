@@ -8,19 +8,19 @@ A human maintainer approves the requirements and design, decides which risks to 
 
 ## Progress and quality metrics
 
-**On December 30, 2026, the maintainer [approved completion of M3-03](docs/m3-03-verification.md#人間による最終承認)** after [two independent reviews](docs/reviews/m3-03-summary.md). [PR #32](https://github.com/AkiraMiyakoda/asset-registry/pull/32) adds screens for checkout, return, starting and ending maintenance, retirement and role-based loan history.
+**On December 30, 2026, the maintainer [approved M3-04 and M3-1](docs/m3-04-verification.md#人間による最終承認)** after [two independent reviews](docs/reviews/m3-04-summary.md). [PR #32](https://github.com/AkiraMiyakoda/asset-registry/pull/32) adds screens for checkout, return, starting and ending maintenance, retirement and role-based loan history.
 
 Authentication, asset management, search and the dashboard are available through the Web UI and API as of [M2](docs/reviews/m2-04-summary.md). The results include the [M3-02 loan APIs](docs/reviews/m3-02-summary.md) and M3-03 screens.
 
-| Metric at [M3-03 approval](docs/m3-03-verification.md#人間による最終承認) | Result |
+| Metric at [M3-1 approval](docs/m3-04-verification.md#人間による最終承認) | Result |
 | --- | ---: |
 | [Accepted architecture decision records (ADRs)](docs/adr/README.md) | 19 |
-| API unit / PostgreSQL integration / combined | 205 / 165 / 370 |
-| Web unit / Chromium E2E tests | 118 / 33 |
-| **Distinct tests passed** | **521** |
+| API unit / PostgreSQL integration / combined | 205 / 182 / 387 |
+| Web unit / Chromium E2E tests | 121 / 35 |
+| **Distinct tests passed** | **543** |
 | API line coverage | 95.10% (1,224/1,287 lines) |
 | Web line coverage | 92.91% (603/649 lines) |
-| [Required CI checks on the approved commit](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52731839426) | 7/7 passed |
+| [Required CI checks on the approved commit](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52748710998) | 7/7 passed |
 | Failures / errors / skips | 0 / 0 / 0 |
 
 ## AI-driven development process
@@ -75,6 +75,9 @@ At the expected scale of 10,000 assets, we inspected query plans with `EXPLAIN A
 | Test cleanup could delete some data before checking ownership | Lock [six tables](docs/m3-02-verification.md) in a dedicated test DB, verify ownership and clean up in one transaction | [M2 cleanup tests](docs/m2-02-review-01-response.md) observed zero deletes on ownership mismatch. All five tables matched their pre-cleanup contents after a late exception. In the [M3-02 independent review](docs/reviews/m3-02-summary.md), tests separated UUIDs by purpose and matched operations and audit entries in both directions. On PostgreSQL, normal and optimized Python runs each passed 68 checks. All 44 additional ownership failures issued no data-changing SQL statements and left all six tables intact |
 | API and web types can drift apart | [Use OpenAPI as the contract](docs/adr/0006-api-contract.md) and [compare](scripts/check-contract.sh) FastAPI output and regenerated TypeScript types with the checked-in files | The [API contract check after the M2-02 merge](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52173897691) found no differences in either file |
 | The server commits but the browser misses the success response | [Distinguish an unknown outcome from a confirmed failure](docs/m3-03-verification.md#応答消失の保証範囲). Never retry automatically. Fetch fresh details and history for each verification generation. | [Independent tests](docs/reviews/m3-03-summary.md#第2回) blocked browser delivery after upstream HTTP 200 for checkout and return. Each had one POST and one success audit, with zero retries. History showed the return and no stale responses. This excludes upstream response loss, general network failures and persistent recovery. |
+| Checking six transitions across layers | [Independent checks](docs/reviews/m3-04-summary.md) covered seven actions on five assets at nine checkpoints and 90 list comparisons across both roles | State, version, history, audits and dashboard counts agreed. Unrelated assets, loans and audits stayed unchanged. All 17 waits matched physical connection PIDs to actual blockers. |
+| Tests assumed unique, increasing timestamps | Review after 525 passing tests led to matching ledger entries by request ID and version without changing product code or design | Five synthetic time patterns included ties and reversals. Four time and UUID orderings preserved privacy. Incorrect audits, history and timestamps remained detectable. Real clock rollback was untested. |
+| Diagnosing failures while keeping public JUnit anonymous | Optional administrator-only records use an allowlist, restricted permissions (0700/0600), exclusive creation and symlink rejection | The initial case-19 failure was narrowed to login input. The root cause remains unknown. |
 
 ## Architecture and stack
 
@@ -93,7 +96,7 @@ The [development plan](docs/development-plan.md) records completion of [M1](docs
 - **Asset UI** — The dashboard opens after sign-in. Select the total to open the [asset list](docs/images/m2-03-assets.png) or a status count to see a filtered list. Select a code or name to see [details](docs/images/m2-03-detail.png). ADMIN users can register and edit assets. On conflict, retrieve and compare the latest values before editing again. Account details and password changes are under アカウント (Account).
 - **Loan and status APIs (M3-02)** — The API supports checkout, return, starting and ending maintenance, retirement, loan history and administrator-only borrower selection.
 - **Loan and status screens (M3-03)** — Asset details show actions by role and status. Administrators compare the full UUID with the ID the borrower sees under Account and cancel if they cannot verify it. Loan history shows all borrowers to administrators and only personal loans to members. The UI refreshes data on conflict and never automatically retries an operation with an unknown outcome.
-- **Planned work** — User management is planned for M3-2 after review of M3-04 verification results. M4 adds audit browsing and CSV import and export. M5 covers production-like performance and backup restoration tests. A public demo is also planned.
+- **Planned work** — M3-2 begins with user management research and design in M3-05. M4 adds audit browsing and CSV import and export. M5 covers production-like performance and backup restoration tests. A public demo is also planned.
 
 <details>
 <summary>Asset screens with fictional test data</summary>
@@ -114,7 +117,7 @@ The screenshots use separate test fixtures, so asset counts differ.
 
 ## Testing strategy and quality gates
 
-The [test strategy](docs/test-strategy.md) uses pytest and Vitest for input boundaries, PostgreSQL for constraints, concurrency and rollback, and Playwright with Chromium for [authentication flows](docs/m1-07-verification.md) and [asset screens](docs/m2-03-verification.md). At M3-03, the 370 API tests included 165 PostgreSQL integration tests. The total of 521 excludes reruns, additional independent checks and performance measurements.
+The [test strategy](docs/test-strategy.md) uses pytest and Vitest for input boundaries, PostgreSQL for constraints, concurrency and rollback, and Playwright with Chromium for [authentication flows](docs/m1-07-verification.md) and [asset screens](docs/m2-03-verification.md). The 543 tests include 182 PostgreSQL tests within the 387 API tests. This adds 166 over M2 and 22 over M3-03. Reruns, optimized runs, independent checks and performance measurements are excluded.
 
 The seven required checks are Web quality, API quality, PostgreSQL integration, Chromium E2E, API contract, Dependency audit and Secret scan. Minimum line coverage is 80% for the API and 70% for the web app. Counts and coverage alone cannot establish whether a race occurred or whether a test expected the right outcome.
 
@@ -127,7 +130,7 @@ The maintainer kept the quality gates in place and weighed the benefit of more t
 - **[Environment and operations](docs/m1-08-verification.md)** — Verification used an isolated clone on an existing Linux host and GitHub Actions. A fresh OS, shared libraries on minimal Linux, production-like HTTPS, multiple workers, sustained load, Safari and physical iOS devices remain unverified.
 - **[Asset API boundaries](docs/m2-02-verification.md#境界と引継ぎ)** — Time can pass between the final session check and commit. A single SQL statement returns the count and items, but separate pages can reflect intervening changes.
 - **[Asset UI verification](docs/m2-03-verification.md#受容した制約と引継ぎ)** — BFCache events, HTTP 503 and network failures were simulated. Actual BFCache restoration, assistive technology and a full accessibility audit remain unverified.
-- **[Dashboard](docs/m2-04-verification.md)** — Counts and list results can differ if data changes between requests. M3-02 checks API counts after state changes. M3-03 compares dashboard counts with filtered lists after UI actions. [M3-04 verification](docs/m3-04-verification.md) cross-checks all six transitions across the UI, API and database for both roles. These results await independent review.
+- **[Dashboard](docs/m2-04-verification.md)** — Counts and list results can differ if data changes between requests. M3-02 checks API counts after state changes. M3-03 compares dashboard counts with filtered lists after UI actions. [M3-04 verification](docs/m3-04-verification.md) cross-checks all six transitions across the UI, API and database for both roles.
 
 ## Setup and development
 
