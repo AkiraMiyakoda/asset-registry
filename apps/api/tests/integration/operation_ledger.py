@@ -1,13 +1,13 @@
 """Test-side HTTP evidence. Never infer successful writes from stores at cleanup."""
 
 import json
-from contextvars import ContextVar
 from dataclasses import dataclass, field
 from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
 
 from app.api import assets, loans
+from tests.integration.transaction_probe import Probe, require
 
 PATH = "/api/v1/assets"
 ACTIONS = {
@@ -19,30 +19,47 @@ ACTIONS = {
 }
 
 
+def normalized(field, value):
+    if not isinstance(value, str):
+        return value
+    if field == "notes":
+        return value.replace("\r\n", "\n").replace("\r", "\n") if value.strip() else None
+    return value.strip() or None
+
+
 @dataclass
 class AssetFixture:
     email: str
+    probe: Probe = field(default_factory=Probe)
     second: UUID = field(default_factory=uuid4)
     loans: dict = field(default_factory=dict)
     issued: dict[str, set[str]] = field(
-        default_factory=lambda: {k: set() for k in ("asset", "loan", "audit")}
+        default_factory=lambda: {
+            k: set() for k in ("asset", "loan", "audit", "user", "session", "edit_token")
+        }
     )
     operations: list[dict] = field(default_factory=list)
     rows: dict = field(default_factory=dict)
 
     def issue(self, purpose: str) -> UUID:
         key = uuid4()
+        require(all(str(key) not in keys for keys in self.issued.values()))
         self.issued[purpose].add(str(key))
         return key
 
     def install(self, monkeypatch):
         # TestClient forwards this context into the individual ASGI worker.
-        active: ContextVar[dict] = ContextVar("asset_operation")
+        active = self.probe.active
 
         def issue():
             entry = active.get()
+            if entry is None:
+                raise RuntimeError("Missing operation")
             kind = entry["sequence"].pop(0)
             key = self.issue(kind)
+            # Issuance belongs to an outer transaction, not just its request.
+            (owner,) = [t for t in entry["transactions"] if t.result == "open"]
+            owner.issued[kind] = str(key)
             entry[kind] = str(key)
             return key
 
@@ -64,9 +81,7 @@ class AssetFixture:
             else:
                 action = ACTIONS[parts[-1]]
                 sequence = ["loan", "audit"] if parts[-1] == "checkout" else ["audit"]
-            if not hasattr(client, "observed_boundary"):
-                self.observe(client)
-                client.observed_boundary = True
+            self.probe.attach(client.app.state.auth.engine)
             entry = dict(
                 outcome="unknown",
                 action=action,
@@ -75,53 +90,63 @@ class AssetFixture:
                 sequence=sequence,
             )
             self.operations.append(entry)
-            token = active.set(entry)
-            try:
+            with self.probe.request(entry):
                 result = original(client, request, **kwargs)
-                if result.is_success:
-                    self.confirm(entry, result, json.loads(request.content))
-                elif entry.get("boundary") == "rolled_back":
-                    entry["outcome"] = (
-                        "rolled_back"
-                        if result.status_code >= 500 or "audit" in entry
-                        else "rejected"
-                    )
-                elif result.is_client_error and "boundary" not in entry and "audit" not in entry:
-                    entry["outcome"] = "rejected"
+                self.resolve(
+                    entry, result, json.loads(request.content) if result.is_success else {}
+                )
                 return result
-            finally:
-                active.reset(token)
 
         monkeypatch.setattr(TestClient, "send", send)
-        self.active = active
 
-    def observe(self, client):
-        # Record completed DBAPI calls, not a pre-commit SQLAlchemy event.
-        dialect = client.app.state.auth.engine.dialect
-        commit, rollback = dialect.do_commit, dialect.do_rollback
+    def resolve(self, entry, result, body):
+        require(self.probe.active.get() is entry and not self.probe.failed)
+        require(entry["run"] == self.probe.run and entry["outcome"] == "unknown")
+        require("http" not in entry)
+        entry["http"] = result.status_code
+        entry["request"] = result.headers["x-request-id"]
+        business: list = []
+        reservations = []
+        for tx in entry["transactions"]:
+            require(tx.result in ("committed", "rolled_back"))
+            require(all(s.kind != "unknown" for s in tx.statements))
+            writes = tx.writes()
+            if any(s.kind == "reservation" for s in writes):
+                require(all(s.kind == "reservation" for s in writes))
+                require(not business and tx.result == "committed")
+                scopes = [s.ids["scope"] for s in writes if s.ids["scope"] != "cleanup"]
+                require(
+                    scopes == entry.get("reservation_scopes")
+                    and all(s.rows == 1 for s in writes if s.ids["scope"] != "cleanup")
+                )
+                reservations.append(tx.number)
+            elif writes or any(s.kind == "lock" and not s.cancelled for s in tx.statements):
+                business.append(tx)
+        require(len(reservations) == int("reservation_scopes" in entry))
+        entry["reservations"] = reservations
+        require(len(business) <= 1)
+        tx = business[0] if business else None
+        if not result.is_success:
+            require(tx is None or tx.result == "rolled_back")
+            require(
+                result.is_client_error
+                or any(t.result == "rolled_back" for t in entry["transactions"])
+            )
+            require(all(not t.issued or t.result == "rolled_back" for t in entry["transactions"]))
+            entry["outcome"] = "rolled_back" if tx and (tx.writes() or tx.issued) else "rejected"
+            return
+        if tx is None or tx.result != "committed":
+            raise RuntimeError("Missing commit")
+        require(all(t is tx or not t.issued for t in entry["transactions"]))
+        entry["business"] = tx.number
+        require(result.status_code == (201 if entry["action"] == "asset.created" else 200))
+        self.confirm(entry, result, body, tx)
 
-        def record_commit(conn):
-            entry = self.active.get(None)
-            if entry is not None:
-                entry["boundary"] = "committing"
-            commit(conn)
-            if entry is not None:
-                entry["boundary"] = "committed"
-
-        def record_rollback(conn):
-            rollback(conn)
-            entry = self.active.get(None)
-            if entry is not None and "boundary" not in entry:
-                entry["boundary"] = "rolled_back"
-
-        dialect.do_commit = record_commit
-        dialect.do_rollback = record_rollback
-
-    def confirm(self, entry, result, body):
+    def confirm(self, entry, result, body, tx):
         row = result.json()
         asset = entry["asset"]
         action = entry["action"]
-        if entry.get("boundary") != "committed" or row["id"] != asset:
+        if row["id"] != asset:
             raise RuntimeError("Unconfirmed write")
         request = result.headers["x-request-id"]
         if action == "asset.created":
@@ -131,6 +156,26 @@ class AssetFixture:
             details = {"previous_version": body["version"], "new_version": row["version"]}
             if action == "asset.updated":
                 if body["version"] == row["version"] and "audit" not in entry:
+                    require(
+                        previous["version"] == row["version"] and entry["sequence"] == ["audit"]
+                    )
+                    require(
+                        not tx.issued
+                        and not tx.writes()
+                        and any(
+                            s.kind == "lock"
+                            and not s.cancelled
+                            and s.ids.get("id_1") == asset
+                            and s.rows == 1
+                            for s in tx.statements
+                        )
+                    )
+                    require(
+                        all(
+                            k == "version" or previous[k] == row[k] == normalized(k, v)
+                            for k, v in body.items()
+                        )
+                    )
                     entry["outcome"] = "unchanged"
                     return
                 details["changed_fields"] = sorted(
@@ -147,7 +192,43 @@ class AssetFixture:
                         if v["asset"] == asset and v["returned"] is None
                     ]
                     details["loan_id"] = key
+        require(row["version"] == (1 if action == "asset.created" else body["version"] + 1))
         if entry["sequence"]:
             raise RuntimeError("Incomplete write identity")
+        writes = tx.writes()
+        creation = action == "asset.created"
+        issued = {"audit": entry["audit"]}
+        if creation:
+            issued["asset"] = asset
+        if action == "asset.checked_out":
+            issued["loan"] = entry["loan"]
+        require(
+            tx.issued == issued
+            and all(key in self.issued[purpose] for purpose, key in issued.items())
+        )
+        expected = ["insert.assets" if creation else "update.assets", "insert.audit_logs"]
+        if action in ("asset.checked_out", "asset.returned"):
+            checkout = action == "asset.checked_out"
+            expected.insert(0, "insert.loans" if checkout else "update.loans")
+            loan = writes[0].ids
+            require(loan["id" if checkout else "id_1"] == details["loan_id"])
+            if checkout:
+                require(
+                    loan["asset_id"] == asset
+                    and loan["borrower_id"] == (body.get("borrower_id") or entry["actor"])
+                    and loan["checked_out_by"] == entry["actor"]
+                )
+            else:
+                require(loan["returned_by"] == entry["actor"])
+        require([s.kind for s in writes] == expected and all(s.rows == 1 for s in writes))
+        require(writes[-2].ids["id" if creation else "id_1"] == asset)
+        audit = writes[-1].ids
+        require(
+            audit["id"] == entry["audit"]
+            and audit["actor_id"] == entry["actor"]
+            and audit["target_id"] == asset
+            and audit["request_id"] == request
+            and audit["action"] == action
+        )
         self.rows[asset] = self.rows.get(asset, {}) | row
         entry.update(outcome="confirmed", request=request, details=details)

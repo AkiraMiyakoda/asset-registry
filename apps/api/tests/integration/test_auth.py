@@ -124,11 +124,15 @@ def owned_auth_data(migrator, password_hash, assets: AssetFixture | None = None)
     try:
         yield owner
     finally:
+        if assets is not None:
+            assets.probe.close()
         with migrator.begin() as conn:
             recover_auth(conn, stores, owner, marker, baseline, assets)
 
 
 def recover_auth(conn, stores, owner, marker, baseline, assets):
+    if assets is not None:
+        assets.probe.require_idle()
     if lock_stores(conn) != stores:
         raise RuntimeError("Authentication fixture ownership lost")
     verify_stores(conn, owner, marker, baseline, assets)

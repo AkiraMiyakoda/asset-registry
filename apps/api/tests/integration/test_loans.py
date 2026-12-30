@@ -167,6 +167,9 @@ def test_boundaries(stores):
                         text("UPDATE asset_registry.assets SET version=:v WHERE id=:id"),
                         dict(v=version, id=url.split("/")[-1]),
                     )
+                # This committed test setup bypasses HTTP. Record the planned boundary,
+                # never a value read back from the database.
+                stores.ledger.rows[url.split("/")[-1]]["version"] = version
                 before = state(stores)
                 obj = c.get(url).json()
                 assert c.patch(url, json=dict(name=obj["name"], version=version)).status_code == 200
