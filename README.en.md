@@ -8,19 +8,19 @@ A human maintainer approves the requirements and design, decides which risks to 
 
 ## Progress and quality metrics
 
-**On December 30, 2026, the maintainer approved completion of the M3-01 design phase in [PR #26](https://github.com/AkiraMiyakoda/asset-registry/pull/26).** [Two independent design reviews](docs/reviews/m3-01-summary.md) covered the loan design and follow-up changes. [M3-02](docs/m3-02-verification.md) implements storage, APIs and auditing for checkout, return, maintenance, retirement and loan history. Independent review is pending. The UI is planned for M3-03.
+**On December 30, 2026, the maintainer approved completion of M3-02 in [PR #30](https://github.com/AkiraMiyakoda/asset-registry/pull/30)** after [two independent reviews](docs/reviews/m3-02-summary.md). The API supports checkout, return, starting and ending maintenance, retirement, loan history and borrower selection for administrators. Asset details include current loan information according to the caller’s permissions. Loan changes, asset updates and audit entries commit together. Work on the M3-03 screens had not started at approval.
 
 Authentication, asset management, search and the dashboard are available through the Web UI and API as of [M2](docs/reviews/m2-04-summary.md). The tests below cover existing features.
 
-| Metric at [M3-01 design approval](docs/m3-01-design.md#人間による最終承認) | Result |
+| Metric at [M3-02 approval](docs/m3-02-verification.md#人間による最終承認) | Result |
 | --- | ---: |
 | [Accepted architecture decision records (ADRs)](docs/adr/README.md) | 19 |
-| API unit / PostgreSQL integration / combined | 188 / 89 / 277 |
-| Web unit / Chromium E2E tests | 79 / 21 |
-| **Distinct tests passed** | **377** |
-| API line coverage | 94.63% (1,023/1,081 lines) |
+| API unit / PostgreSQL integration / combined | 205 / 158 / 363 |
+| Web unit / Chromium E2E tests | 79 / 22 |
+| **Distinct tests passed** | **464** |
+| API line coverage | 95.10% (1,224/1,287 lines) |
 | Web line coverage | 92.67% (481/519 lines) |
-| [Required CI checks on the approved commit](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52690577033) | 7/7 passed |
+| [Required CI checks on the approved commit](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52706058085) | 7/7 passed |
 
 ## AI-driven development process
 
@@ -106,7 +106,7 @@ The screenshots use separate test fixtures, so asset counts differ.
 
 ## Testing strategy and quality gates
 
-The [test strategy](docs/test-strategy.md) uses pytest and Vitest for input boundaries, PostgreSQL for constraints, concurrency and rollback, and Playwright with Chromium for [authentication flows](docs/m1-07-verification.md) and [asset screens](docs/m2-03-verification.md). At M3-01, the 277 API tests included 89 PostgreSQL integration tests. The total of 377 excludes reruns, additional independent checks and performance measurements.
+The [test strategy](docs/test-strategy.md) uses pytest and Vitest for input boundaries, PostgreSQL for constraints, concurrency and rollback, and Playwright with Chromium for [authentication flows](docs/m1-07-verification.md) and [asset screens](docs/m2-03-verification.md). At M3-02, the 363 API tests included 158 PostgreSQL integration tests. The total of 464 excludes reruns, additional independent checks and performance measurements.
 
 The seven required checks are Web quality, API quality, PostgreSQL integration, Chromium E2E, API contract, Dependency audit and Secret scan. Minimum line coverage is 80% for the API and 70% for the web app. Counts and coverage alone cannot establish whether a race occurred or whether a test expected the right outcome.
 

@@ -8,19 +8,19 @@ Asset Registry は、架空の小規模企業の備品を管理する Web アプ
 
 ## 開発状況と品質実績
 
-**2026年12月30日、管理者は [PR #26](https://github.com/AkiraMiyakoda/asset-registry/pull/26) の対象である M3-01 の設計工程の完了を承認しました。** [独立設計レビュー2回](docs/reviews/m3-01-summary.md)で貸出設計と指摘対応を確認しました。[M3-02](docs/m3-02-verification.md) で貸出・返却・メンテナンス・除籍と履歴の DB・API・監査を実装しました。独立レビュー前で、操作画面は未実装です。
+**2026年12月30日、管理者は[独立レビュー2回](docs/reviews/m3-02-summary.md)を経て、[PR #30](https://github.com/AkiraMiyakoda/asset-registry/pull/30) の対象である M3-02 の完了を承認しました。** 貸出・返却・メンテナンス開始と終了・除籍・貸出履歴・管理者向け貸出先候補の API を実装しました。資産詳細 API は権限に応じて現在の貸出情報を返します。貸出記録・資産の変更と業務監査は同じ取引で確定します。承認時点で M3-03 の画面実装は未着手です。
 
 [M2](docs/reviews/m2-04-summary.md) までに認証、資産管理、検索、ダッシュボードの画面と API を実装しました。以下のテスト実績は既存機能の回帰結果です。
 
-| [M3-01 設計承認時点](docs/m3-01-design.md#人間による最終承認)の指標 | 実績 |
+| [M3-02 完了承認時点](docs/m3-02-verification.md#人間による最終承認)の指標 | 実績 |
 | --- | ---: |
 | [採択済みの設計判断記録（ADR）](docs/adr/README.md) | 19件 |
-| API 単体 / PostgreSQL 統合 / 合算 | 188件 / 89件 / 277件 |
-| Web 単体 / Chromium E2E | 79件 / 21件 |
-| **重複を除いた成功件数** | **377件** |
-| API 行カバレッジ | 94.63%（1,023/1,081行） |
+| API 単体 / PostgreSQL 統合 / 合算 | 205件 / 158件 / 363件 |
+| Web 単体 / Chromium E2E | 79件 / 22件 |
+| **重複を除いた成功件数** | **464件** |
+| API 行カバレッジ | 95.10%（1,224/1,287行） |
 | Web 行カバレッジ | 92.67%（481/519行） |
-| [承認対象の必須 CI](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52690577033) | 7/7 成功 |
+| [承認対象の必須 CI](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52706058085) | 7/7 成功 |
 
 ## AI 駆動開発のプロセス
 
@@ -106,7 +106,7 @@ FR-006「資産詳細・編集」では、古い版に基づく更新を API で
 
 ## テスト戦略と品質ゲート
 
-[テスト戦略](docs/test-strategy.md)では、pytest と Vitest で入力境界、実 PostgreSQL で制約・競合・ロールバック、Playwright と Chromium で[認証画面の操作](docs/m1-07-verification.md)と[資産画面](docs/m2-03-verification.md)を検証します。M3-01 時点の API 合算277件には PostgreSQL 統合89件を含みます。再実行、追加独立検証、性能測定は377件に加算していません。
+[テスト戦略](docs/test-strategy.md)では、pytest と Vitest で入力境界、実 PostgreSQL で制約・競合・ロールバック、Playwright と Chromium で[認証画面の操作](docs/m1-07-verification.md)と[資産画面](docs/m2-03-verification.md)を検証します。M3-02 時点の API 合算363件には PostgreSQL 統合158件を含みます。再実行、追加独立検証、性能測定は464件に加算していません。
 
 必須7項目は Web quality、API quality、PostgreSQL integration、Chromium E2E、API contract、Dependency audit、Secret scan です。行カバレッジの下限は API 80%、Web 70%。件数と行カバレッジだけでは、競合が実際に起きたか、期待値が正しいかは判断できません。
 
