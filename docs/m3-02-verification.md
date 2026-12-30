@@ -69,3 +69,9 @@ DB・E2E は環境の作成と回収を含む。API行 1,224/1,287（95.10%、�
 M3-03 に本人UUIDの表示、同名候補の照合、照合不能時のPOST非送信、利用者切替・遅着応答、操作画面と履歴のブラウザ検証を残す。人間の照合精度は保証外。管理API同士の実競合は M3-06、監査閲覧・CSV は M4、本番相当性能・HTTPS・復元演習は M5。最終照合から確定までの時間経過、通信断時の結果、別要求間の固定スナップショット、全種類のDB障害は保証しない。
 
 M106-05 の追加失敗注入5種類は未実施のまま再実行・代替なし。M107-01 は Accepted・改善未実施。minimatch保守の保留事項、12時間実経過、実BFCache、新規OS、実機ブラウザ等の未検証事項を引き継ぐ。
+
+## 必須CIと公開成果物
+
+[ドラフトPR #30](https://github.com/AkiraMiyakoda/asset-registry/pull/30) の実装コミット `9d627e6866223cb53b4f4eff2cca46ff8a71bca8` に対する [CI 52701318903](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52701318903) は Web quality、API quality、API contract、PostgreSQL integration、Chromium E2E、Dependency audit、Secret scan の7件すべて成功した。
+
+api-results、integration-results、web-results、e2e-results の4件で対象SHA、SHA-256、ZIP整合性とXMLを照合。API合算317件のうちPostgreSQL統合112件、差引205件が単体。Web単体79件、Chromium 21件を加え重複除外417件。失敗・エラー・スキップ0件。行の実行数と総数はAPI 1,224/1,287、Web 481/519でローカルと一致。git diff --check とローカルの秘密情報検査にも合格した。独立レビュー判定は含まない。
