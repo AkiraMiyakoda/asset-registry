@@ -31,3 +31,10 @@
 - [ADR-0017 貸出データモデル・状態整合性・版・DB権限](0017-loan-model.md)
 - [ADR-0018 複数ユーザー取引・ロック順序・失効と再確認](0018-loan-transactions.md)
 - [ADR-0019 貸出API・情報開示・業務監査](0019-loan-api-audit.md)
+
+## 提案中の ADR
+
+- [ADR-0020 ユーザーの編集競合・移行・列権限](0020-user-edit-token.md)
+- [ADR-0021 通常利用可能なADMINの維持と管理取引](0021-admin-lock.md)
+- [ADR-0022 仮資格・認証版の終端と全端末失効](0022-temporary-credentials.md)
+- [ADR-0023 管理API・権限・開示と業務監査](0023-user-api-audit.md)
