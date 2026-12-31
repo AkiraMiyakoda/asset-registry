@@ -38,11 +38,23 @@
 
 ### M3-06・07の正式完了まで
 
-[初回失敗と原因調査](m3-06-ci-52926558912.md)では [52926558912](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52926558912) が5/7、API行78.13%。契約試験の旧19操作期待と現行24操作の差、セッション再照会SQLと試験側の分類の差を確認した。統合の全失敗を同一原因とは断定しない。e0082e02034ab3bdc2ef5c3685257939e11fb013 と e3e780cd15fc780c94b417291d020080667bfa93 で契約期待値と試験基盤を修正し、限定独立静的レビューに合格。公開審査の拒否後、管理者がこの2件を明示承認し、再評価を経て公開した。M306-CI-R01-01・02はLow・Accepted、改善未実施。
+[初回失敗と原因調査](m3-06-ci-52926558912.md)では [52926558912](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52926558912) が5/7、API行78.13%。契約試験の旧19操作期待と現行24操作の差、セッション再照会SQLと試験側の分類の差を確認した。統合の全失敗を同一原因とは断定しない。e0082e02034ab3bdc2ef5c3685257939e11fb013 と e3e780cd15fc780c94b417291d020080667bfa93 で契約期待値と試験基盤を修正し、限定独立静的レビューに合格。当時の公開承認条件と提出範囲が一致せず、公開審査で拒否され提出を停止した。管理者がこの2コミットに限って通常pushと通常CIを明示承認した後、正式な再評価を経て公開した。その他の未公開成果は対象外とした。M306-CI-R01-01・02はLow・Accepted、改善未実施。
 
 |工程・決裁|提出HEAD → main|マージ前 → 後の通常CI|各回の成功数と行カバレッジ|
 |---|---|---|---|
 |[PR #38](https://github.com/AkiraMiyakoda/asset-registry/pull/38)・[M3-06決裁](https://github.com/AkiraMiyakoda/asset-registry/pull/38#issuecomment-8248985902)|e3e780cd15fc780c94b417291d020080667bfa93 → 2f2d13a610da0c978e3ffcdc84e8832daa6ea0a0|[52930008792](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52930008792) → [52931277404](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52931277404)|887件（728＋124＋35）、API 93.85%、Web 92.91%|
 |[PR #39](https://github.com/AkiraMiyakoda/asset-registry/pull/39)・[M3-07決裁](https://github.com/AkiraMiyakoda/asset-registry/pull/39#issuecomment-8250237949)|07cdc84036c364c70eccd56436ebacd42fb199f9 → c9b0ec29a82c6e1becdfb1c72678838076d72007|[52934604345](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52934604345) → [52936089390](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52936089390)|1,004件（728＋241＋35）、API 93.85%、Web 94.63%|
 
-全4回それぞれ必須7/7、失敗・エラー・スキップ各0、公開4/4の対象SHA・SHA-256・ZIP・明細照合済み。M3-06（第2〜4段階含む）は[Issue #37完了](https://github.com/AkiraMiyakoda/asset-registry/issues/37#issuecomment-8248986278)。M3-07は [52932926381](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52932926381) の後に提出枝へmainを取り込み、同じツリーで再確認した。両工程の正式完了は非運用ポートフォリオ限定。これらは承認済みの履歴で、今回の資料版での再測定はない。
+全4回それぞれ必須7/7、失敗・エラー・スキップ各0、公開4/4の対象SHA・SHA-256・ZIP・明細照合済み。M3-06（第2〜4段階含む）は[Issue #37完了](https://github.com/AkiraMiyakoda/asset-registry/issues/37#issuecomment-8248986278)。M3-07は [52932926381](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52932926381) の後に提出枝へmainを取り込んだ。比較したコミットは下表のとおり。両工程の正式完了は非運用ポートフォリオ限定。これらは承認済みの履歴で、今回の資料版での再測定はない。
+
+### PR #39の比較対象
+
+次の各組の共通ツリーは `6d4355e0ad91d2b91838e86c9af804f1fb357709`。CI用マージ参照は統合時の照合記録に基づく。
+
+|比較元|比較先|
+|---|---|
+|Run 52932926381 のCI用マージ参照 `e9d60cd666807f2fe59cf399c0813d36cad647b5`|main取り込み後の提出HEAD `07cdc84036c364c70eccd56436ebacd42fb199f9`|
+|同じ取り込み後HEAD `07cdc84036c364c70eccd56436ebacd42fb199f9`|Run 52934604345 のCI用マージ参照 `bb50ab6a621275b6c39314c408537dd1baf4c8ec`|
+|同じ取り込み後HEAD `07cdc84036c364c70eccd56436ebacd42fb199f9`|Run 52936089390 の統合後main `c9b0ec29a82c6e1becdfb1c72678838076d72007`|
+
+取り込み前の提出HEAD `0ec6b54a5028b837058e3bcf9fcfcc9645e37685` のツリーは `ccd7178b9374c0e2dd59d1aac11c784d2420e28a`。初回Runで比較したのはmainとの合成結果であり、この提出HEAD自体は上表の一致対象に含めない。

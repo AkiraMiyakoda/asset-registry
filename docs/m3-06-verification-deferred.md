@@ -111,3 +111,7 @@
 製品基準は main `c9b0ec29a82c6e1becdfb1c72678838076d72007`。この追補より前の判断は各時点の記録として維持する。
 
 [M3-06決裁](https://github.com/AkiraMiyakoda/asset-registry/pull/38#issuecomment-8248985902)（2f2d13a610da0c978e3ffcdc84e8832daa6ea0a0）と[M3-07決裁](https://github.com/AkiraMiyakoda/asset-registry/pull/39#issuecomment-8250237949)（c9b0ec29a82c6e1becdfb1c72678838076d72007）で前工程の正式承認保留を非運用範囲で解除。旧判定からの変更は管理者による5件の個別受容のみ。後続CIの適用限界は[個別再評価資料](m3-08-deferred-assessment.md)に追記した。M302-03・04、M306-01〜07はResolvedを維持。M3-08正式判定前に試験基盤変更を含む差分が受容条件に及ぼす影響を管理者が再確認する。
+
+### 2026-12-31 継続適用の決裁
+
+[現行版への継続適用](m3-08-deferred-assessment.md#現行版への継続適用)のとおり、管理者が製品基準版 `c9b0ec29a82c6e1becdfb1c72678838076d72007` で上記5件の非運用限定Acceptedを継続承認した。従来の適用確認待ちはこの版について終了。個別の未実証条件、前提変更時の再評価および実運用の保留は維持する。
