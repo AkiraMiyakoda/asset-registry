@@ -98,7 +98,11 @@ export function useRequest(access: Access) {
           failure({ status: 0 });
           return;
         }
-        if (response.status === 401) {
+        if (
+          response.status === 401 ||
+          (response.status === 403 &&
+            error?.code === 'PASSWORD_CHANGE_REQUIRED')
+        ) {
           discardSearch();
           refresh(false, view);
           return;

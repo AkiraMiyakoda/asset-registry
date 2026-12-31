@@ -1,4 +1,4 @@
-import { validStateTime } from './Loans';
+import { validTimestamp } from '../../api/timestamp';
 import {
   act,
   cleanup,
@@ -54,7 +54,13 @@ function mount(
 ) {
   history.replaceState(saved ? { session_epoch: saved } : null, '', hash);
   const identity = {
-    user: { id, role, email: 'asset@example.com', display_name: '担当者' },
+    user: {
+      id,
+      role,
+      is_active: true,
+      email: 'asset@example.com',
+      display_name: '担当者',
+    },
     must_change_password: false,
     expires_at: '2030-01-01T00:00:00Z',
     session_epoch: epoch,
@@ -539,7 +545,7 @@ it('drops a delayed dashboard after session replacement', async () => {
   await screen.findByText('資産件数を読み込んでいます…');
   await waitFor(() => expect(requests).toHaveLength(1));
   identity.session_epoch = 'b'.repeat(64);
-  identity.user.id = 'different';
+  identity.user.id = '27e292ba-85ef-40a4-a43c-a843ab3cc605';
   identity.user.role = 'MEMBER';
   fireEvent(window, new Event('pageshow'));
   await screen.findByText(row.name);
@@ -747,7 +753,7 @@ it.each(['history', 'candidates', 'write'])(
     const pending = requests.at(-1)!;
     identity.session_epoch = 'd'.repeat(64);
     identity.user.role = 'MEMBER';
-    identity.user.id = 'different';
+    identity.user.id = '27e292ba-85ef-40a4-a43c-a843ab3cc605';
     fireEvent(window, new Event('pageshow'));
     await screen.findByText(row.name);
     expect(pending.signal.aborted).toBe(true);
@@ -850,7 +856,7 @@ it('checks calendar, zone, clock and fractional seconds without normalization', 
     '2026-01-01T00:00:00-03:30',
     '2026-12-01T10:00:00+00:00',
   ]) {
-    expect(validStateTime(value), value).toBe(true);
+    expect(validTimestamp(value), value).toBe(true);
   }
   for (const value of [
     undefined,
@@ -884,7 +890,7 @@ it('checks calendar, zone, clock and fractional seconds without normalization', 
       '10:00:00Zextra',
     ].map((t) => '2026-12-01T' + t),
   ]) {
-    expect(validStateTime(value), String(value)).toBe(false);
+    expect(validTimestamp(value), String(value)).toBe(false);
   }
 });
 
@@ -1028,3 +1034,28 @@ function deferredHistory() {
   });
   return { promise, resolve };
 }
+
+it('drops the business screen on a change-only rejection and does not retry its read', async () => {
+  let restricted = false;
+  const { requests, identity } = mount(
+    url,
+    () => {
+      restricted = true;
+      return Response.json(
+        { code: 'PASSWORD_CHANGE_REQUIRED' },
+        { status: 403 },
+      );
+    },
+    'ADMIN',
+    epoch,
+    () =>
+      restricted
+        ? Response.json({ ...identity, must_change_password: true })
+        : undefined,
+  );
+  await screen.findByRole('heading', { name: 'パスワードの変更が必要です' });
+  expect(location.hash).toBe('#/account');
+  expect(screen.queryByText(row.name)).toBeNull();
+  expect(screen.queryByRole('navigation')).toBeNull();
+  expect(requests).toHaveLength(1);
+});

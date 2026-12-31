@@ -2,12 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 
 import { api } from '../../api/client';
+import type { components } from '../../api/generated/schema';
 
 import {
   lockName,
   timeoutMs,
+  sameIdentity,
   sameSession,
   snapshot,
+  validIdentity,
+  UnconfirmedIdentity,
   type Snapshot,
 } from './session';
 import {
@@ -19,6 +23,17 @@ import {
 } from '../assets/model';
 import { Assets } from '../assets/Assets';
 type State = 'checking' | 'signed-out' | 'signed-in' | 'unavailable';
+const account = '#/account';
+
+function sessionRoute(view: Snapshot) {
+  const identity = view.identity;
+  if (identity.must_change_password === false)
+    return confirmedRoute(identity.session_epoch);
+  // A change-only session cannot resume a bookmarked business route.
+  history.replaceState({ session_epoch: identity.session_epoch }, '', account);
+  return account;
+}
+
 function retryTime(value: string | null): string | undefined {
   if (!value || !/^\d{1,8}$/.test(value)) return;
   const seconds = Number(value);
@@ -31,6 +46,7 @@ export function AuthPanel() {
   const [session, setIdentity] = useState<Snapshot>();
   const [message, setMessage] = useState('');
   const [pending, setPending] = useState(false);
+  const credentials = useRef<HTMLFormElement>(null);
   const current = useRef<Snapshot | undefined>(undefined);
   const work = useRef<AbortController | undefined>(undefined);
   const writing = useRef(false);
@@ -38,6 +54,7 @@ export function AuthPanel() {
   const alert = useRef<HTMLDivElement>(null);
 
   const identity = session?.identity;
+  const restricted = identity?.must_change_password !== false;
   const [route, setRoute] = useState({
     hash: '',
     generation: 0,
@@ -47,12 +64,13 @@ export function AuthPanel() {
   const protectedUI = useRef<HTMLDivElement>(null);
   const generation = useRef(0);
   const show = useCallback((view?: Snapshot) => {
+    credentials.current?.reset();
     current.current = view;
     lifetime.current?.abort();
     const controller = new AbortController();
     lifetime.current = controller;
     setRoute({
-      hash: view ? confirmedRoute(view.identity.session_epoch) : '',
+      hash: view ? sessionRoute(view) : '',
       generation: ++generation.current,
       signal: controller.signal,
     });
@@ -94,12 +112,18 @@ export function AuthPanel() {
           { signal: controller.signal },
           () => operation(controller.signal, live),
         );
-      } catch {
+      } catch (error) {
         if (work.current !== controller) return;
         discardSearch();
         show();
         setState('unavailable');
         if (write) channel.current?.postMessage('changed');
+        if (error instanceof UnconfirmedIdentity) {
+          setMessage(
+            '本人情報が不足しているか、確認中に変わりました。業務画面を開かずに認証状態を再確認してください。',
+          );
+          return;
+        }
         setMessage(
           write
             ? '処理結果を確認できませんでした。状態を再確認してください。'
@@ -181,6 +205,7 @@ export function AuthPanel() {
       if (event.data === 'changed') refresh();
     };
     const hide = () => {
+      credentials.current?.reset();
       if (protectedUI.current) protectedUI.current.hidden = true;
       work.current?.abort();
       work.current = undefined;
@@ -232,28 +257,35 @@ export function AuthPanel() {
     if (writing.current) return;
     const form = event.currentTarget;
     const values = new FormData(form);
+    const email = String(values.get('email') ?? '');
     const password = String(values.get('password') ?? '');
+    form.reset();
     if ([...password].length < 12 || [...password].length > 128) {
       setMessage('パスワードは12〜128文字で入力してください。');
       return;
     }
-    form.reset();
     setMessage('');
     void run(async (signal, live) => {
       if (!live()) return;
       const { data, response } = await api.POST('/api/v1/auth/login', {
         signal,
-        body: { email: String(values.get('email') ?? ''), password },
+        body: { email, password },
       });
       if (!live()) return;
-      if (data || response.status === 409) {
-        if (data) channel.current?.postMessage('changed');
+      if (response.ok || response.status === 409) {
+        if (response.ok && (response.status !== 200 || !validIdentity(data)))
+          throw new UnconfirmedIdentity();
+        if (response.ok) channel.current?.postMessage('changed');
         const view = await snapshot(signal);
         if (live()) {
           if (!view) return signedOut();
-          if (data && data.session_epoch !== view.identity.session_epoch)
-            throw new Error('Session changed');
-          history.replaceState(null, '', dashboard);
+          if (response.ok && (!data || !sameIdentity(data, view.identity)))
+            throw new UnconfirmedIdentity();
+          history.replaceState(
+            null,
+            '',
+            view.identity.must_change_password ? account : dashboard,
+          );
           show(view);
         }
       } else {
@@ -267,8 +299,12 @@ export function AuthPanel() {
   }
 
   function protectedAction(
-    path: '/api/v1/auth/logout' | '/api/v1/auth/change-password',
-    password?: { current_password: string; new_password: string },
+    ...[path, password]:
+      | [path: '/api/v1/auth/logout']
+      | [
+          path: '/api/v1/auth/change-password',
+          password: components['schemas']['ChangePassword'],
+        ]
   ) {
     const displayed = current.current;
     if (writing.current || !displayed) return;
@@ -281,7 +317,13 @@ export function AuthPanel() {
     void run(async (signal, live) => {
       const view = await snapshot(signal);
       if (!live()) return;
-      if (!view) return signedOut();
+      if (!view) {
+        signedOut();
+        setMessage(
+          '認証の有効期限切れまたは失効のため、再ログインしてください。',
+        );
+        return;
+      }
       if (!sameSession(displayed, view)) {
         show();
         setState('unavailable');
@@ -292,7 +334,7 @@ export function AuthPanel() {
       // validation still fails the server's session-specific token check.
       const headers = { 'X-CSRF-Token': displayed.csrf };
       const result =
-        path === '/api/v1/auth/change-password' && password
+        path === '/api/v1/auth/change-password'
           ? await api.POST(path, { signal, headers, body: password })
           : await api.POST('/api/v1/auth/logout', {
               signal,
@@ -305,20 +347,56 @@ export function AuthPanel() {
         result.response.status === 401 ||
         result.response.status === 403
       ) {
+        discardSearch();
         show();
         channel.current?.postMessage('changed');
         setMessage(
           result.response.status === 204 && path === '/api/v1/auth/logout'
             ? 'ログアウトしました。'
-            : '再ログインしてください。',
+            : result.response.status === 204 &&
+                displayed.identity.must_change_password
+              ? 'パスワードを変更しました。新しいパスワードで再ログインしてください。'
+              : '再ログインしてください。',
         );
-        if (result.response.status === 403) setState('unavailable');
+        if (result.response.status === 403) {
+          setState('unavailable');
+          setMessage(
+            '認証状態を再確認してください。操作は自動再送されません。',
+          );
+        }
+      } else if (result.response.status >= 500 || result.response.ok) {
+        discardSearch();
+        show();
+        setState('unavailable');
+        channel.current?.postMessage('changed');
+        setMessage(
+          '処理結果を確認できませんでした。再送せず、状態を再確認してください。',
+        );
       } else if (path === '/api/v1/auth/logout') {
         setState('unavailable');
         setMessage(
           'ログアウトできたか確認できません。状態を再確認してください。',
         );
       } else {
+        if (
+          result.response.status === 409 &&
+          result.error?.code === 'AUTH_VERSION_LIMIT'
+        ) {
+          setMessage(
+            'パスワードを変更できません。管理者に保守を依頼してください。',
+          );
+          return;
+        }
+        if (result.response.status === 422) {
+          if (result.error?.code === 'CURRENT_PASSWORD_INVALID') {
+            setMessage('現在のパスワードを確認してください。');
+            return;
+          }
+          if (result.error?.code === 'PASSWORD_UNCHANGED') {
+            setMessage('現在とは異なる新しいパスワードを入力してください。');
+            return;
+          }
+        }
         showError(
           result.response.status,
           result.response.headers,
@@ -330,6 +408,7 @@ export function AuthPanel() {
 
   function changePassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (writing.current) return;
     const values = new FormData(event.currentTarget);
     const current = String(values.get('current') ?? '');
     const next = String(values.get('next') ?? '');
@@ -339,6 +418,8 @@ export function AuthPanel() {
         (v) => Array.from(v).length < 12 || Array.from(v).length > 128,
       )
     ) {
+      if (restricted) event.currentTarget.reset();
+      alert.current?.focus();
       setMessage('パスワードは12〜128文字とし、確認欄と一致させてください。');
       return;
     }
@@ -348,6 +429,16 @@ export function AuthPanel() {
       new_password: next,
     });
   }
+
+  const logout = (
+    <button
+      type="button"
+      disabled={pending}
+      onClick={() => protectedAction('/api/v1/auth/logout')}
+    >
+      ログアウト
+    </button>
+  );
 
   return (
     <section aria-label="認証">
@@ -359,12 +450,12 @@ export function AuthPanel() {
       {state === 'checking' && <p>認証状態を確認しています。</p>}
       {state === 'unavailable' && (
         <p>
-          認証に接続できません。{' '}
+          再試行では認証状態だけを確認します。{' '}
           <button onClick={() => refresh()}>再試行</button>
         </p>
       )}
       {state === 'signed-out' && (
-        <form className="card login" onSubmit={signIn}>
+        <form ref={credentials} className="card login" onSubmit={signIn}>
           <h2>ログイン</h2>
           <label>
             メールアドレス
@@ -384,62 +475,85 @@ export function AuthPanel() {
       )}
       {state === 'signed-in' && identity && session && (
         <div ref={protectedUI} key={route.generation}>
-          <nav aria-label="メイン">
-            <a
-              href={dashboard}
-              aria-current={route.hash === dashboard ? 'page' : undefined}
-            >
-              ダッシュボード
-            </a>
-            <a
-              href={list}
-              aria-current={route.hash.startsWith(list) ? 'page' : undefined}
-            >
-              資産一覧
-            </a>
-            <a
-              href={loans}
-              aria-current={route.hash.startsWith(loans) ? 'page' : undefined}
-            >
-              貸出履歴
-            </a>
-            <a
-              href="#/account"
-              aria-current={route.hash === '#/account' ? 'page' : undefined}
-            >
-              アカウント
-            </a>
-            <span>
-              {identity.user.display_name} ({identity.user.role})
-            </span>
-            <button
-              disabled={pending}
-              onClick={() => protectedAction('/api/v1/auth/logout')}
-            >
-              ログアウト
-            </button>
-          </nav>
-          {route.hash === '#/account' ? (
+          {!restricted && (
+            <nav aria-label="メイン">
+              {' '}
+              <a
+                href={dashboard}
+                aria-current={route.hash === dashboard ? 'page' : undefined}
+              >
+                ダッシュボード
+              </a>
+              <a
+                href={list}
+                aria-current={route.hash.startsWith(list) ? 'page' : undefined}
+              >
+                資産一覧
+              </a>
+              <a
+                href={loans}
+                aria-current={route.hash.startsWith(loans) ? 'page' : undefined}
+              >
+                貸出履歴
+              </a>
+              <a
+                href={account}
+                aria-current={route.hash === account ? 'page' : undefined}
+              >
+                アカウント
+              </a>
+              <span>
+                {identity.user.display_name} ({identity.user.role})
+              </span>
+              {logout}
+            </nav>
+          )}
+          {restricted || route.hash === account ? (
             <div className="card account">
-              <h2 tabIndex={-1}>アカウント</h2>
-              <p>メールアドレス {identity.user.email}</p>
+              {restricted ? (
+                <>
+                  <h2 tabIndex={-1}>パスワードの変更が必要です</h2>
+                  <p>
+                    {identity.user.display_name}（{identity.user.email}）
+                  </p>
+                  <p>
+                    「現在のパスワード」に仮パスワードを入力してください。変更が終わるまで業務画面は利用できません。
+                  </p>
+                  <p>
+                    変更後は全端末からログアウトします。新しいパスワードで再ログインしてください。期限が切れた場合は管理者に連絡してください。
+                  </p>
+                </>
+              ) : (
+                <>
+                  <h2 tabIndex={-1}>アカウント</h2>
+                  <p>メールアドレス {identity.user.email}</p>
+                  <p>
+                    自分のユーザーID（本人UUID）{' '}
+                    <code className="uuid">{identity.user.id}</code>
+                  </p>
+                </>
+              )}
               <p>
-                自分のユーザーID（本人UUID）{' '}
-                <code className="uuid">{identity.user.id}</code>
-              </p>
-              <p>
-                セッション有効期限{' '}
+                セッション有効期限（日本時間）{' '}
                 <time dateTime={identity.expires_at}>
                   {new Date(identity.expires_at).toLocaleString('ja-JP', {
                     timeZone: 'Asia/Tokyo',
                   })}
                 </time>
               </p>
-              <form onSubmit={changePassword}>
+              <form
+                ref={credentials}
+                onSubmit={changePassword}
+                aria-busy={pending}
+              >
                 <h3>パスワード変更</h3>
+                <p id="password-length">
+                  12〜128文字で、現在とは異なるパスワードを指定してください。
+                </p>
                 <label>
                   現在のパスワード
                   <input
+                    disabled={pending}
                     name="current"
                     required
                     type="password"
@@ -449,7 +563,9 @@ export function AuthPanel() {
                 <label>
                   新しいパスワード
                   <input
+                    disabled={pending}
                     name="next"
+                    aria-describedby="password-length"
                     required
                     type="password"
                     autoComplete="new-password"
@@ -458,6 +574,7 @@ export function AuthPanel() {
                 <label>
                   新しいパスワードの確認
                   <input
+                    disabled={pending}
                     name="confirm"
                     required
                     type="password"
@@ -465,7 +582,18 @@ export function AuthPanel() {
                   />
                 </label>
                 <button disabled={pending}>変更する</button>
+                <button
+                  type="reset"
+                  disabled={pending}
+                  onClick={() => {
+                    setMessage('');
+                    credentials.current?.querySelector('input')?.focus();
+                  }}
+                >
+                  入力を取り消す
+                </button>
               </form>
+              {restricted && logout}
             </div>
           ) : (
             <Assets
