@@ -12,6 +12,7 @@ from sqlalchemy import event, text
 from app.api import assets as routes
 from app.api.asset_models import MAX_VERSION
 from app.main import create_app
+from tests import auth_receipts
 from tests.conftest import eventually
 from tests.inspect_e2e import api_time
 from tests.integration.test_auth import OLD, ORIGIN, AssetFixture, isolated_environment, login
@@ -140,6 +141,7 @@ def test_assets(stores):
                     text("UPDATE asset_registry.assets SET status=:status,version=:v WHERE id=:id"),
                     dict(status=status, v=limit - 1, id=obj["id"]),
                 )
+            stores.ledger.rows[obj["id"]].update(status=status, version=limit - 1)
             assert (
                 a.patch(url, json={"name": status, "version": limit - 1}).json()["version"] == limit
             )
@@ -153,7 +155,10 @@ def test_assets(stores):
         assert a.post(PATH, json=BODY).json()["code"] == "ASSET_CODE_EXISTS"
         with stores.begin() as conn:
             conn.execute(
-                text("UPDATE asset_registry.users SET role='MEMBER' WHERE email=:e"), {"e": OTHER}
+                auth_receipts.fixture_sql(
+                    "UPDATE asset_registry.users SET role='MEMBER' WHERE email=:e"
+                ),
+                {"e": OTHER},
             )
         with browser(True) as (b, other_epoch):
             assert other_epoch != epoch
@@ -429,6 +434,7 @@ def test_dashboard_snapshot(stores, caplog):
                         text("UPDATE asset_registry.assets SET status=:status WHERE id=:id"),
                         {"status": status, "id": asset["id"]},
                     )
+            stores.ledger.rows[asset["id"]]["status"] = status
             counts[status] += 1
             check(admin)
         with caplog.at_level(logging.INFO, logger="uvicorn.error"):
@@ -448,7 +454,10 @@ def test_dashboard_snapshot(stores, caplog):
         check(admin)
         with stores.begin() as conn:
             conn.execute(
-                text("UPDATE asset_registry.users SET role='MEMBER' WHERE email=:e"), {"e": OTHER}
+                auth_receipts.fixture_sql(
+                    "UPDATE asset_registry.users SET role='MEMBER' WHERE email=:e"
+                ),
+                {"e": OTHER},
             )
         with browser(True) as (member, _):
             check(member)

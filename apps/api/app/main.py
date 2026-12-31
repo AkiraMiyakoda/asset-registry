@@ -10,6 +10,8 @@ from app.api.common import LimitJsonBody, api_boundary, validation_error
 from app.api.dashboard import router as dashboard_router
 from app.api.health import router as health_router
 from app.api.loans import router as loan_router
+from app.api.user_writes import router as user_write_router
+from app.api.users import router as user_router
 from app.auth.security import AuthSettings
 from app.auth.service import AuthService
 from app.persistence.database import DatabaseSettings, create_database_engine
@@ -55,7 +57,7 @@ class AssetRegistryAPI(FastAPI):
             "CsrfHeader": {"type": "apiKey", "in": "header", "name": "X-CSRF-Token"},
         }
         for path, operations in schema["paths"].items():
-            business = path.startswith("/api/v1/assets") or path in {
+            business = path.startswith(("/api/v1/assets", "/api/v1/users")) or path in {
                 "/api/v1/dashboard",
                 "/api/v1/loans",
                 "/api/v1/borrowers",
@@ -92,6 +94,8 @@ def create_app() -> FastAPI:
     application.include_router(asset_router)
     application.include_router(loan_router)
     application.include_router(dashboard_router)
+    application.include_router(user_router)
+    application.include_router(user_write_router)
     application.middleware("http")(api_boundary)
     application.add_exception_handler(RequestValidationError, validation_error)
     application.add_middleware(LimitJsonBody)

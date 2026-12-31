@@ -55,6 +55,10 @@ class User(BaseModel):
 
 
 class Identity(BaseModel):
+    must_change_password: bool = Field(
+        description="True restricts this session to identity, CSRF, password change and logout.",
+        json_schema_extra={"readOnly": True},
+    )
     user: User
     expires_at: datetime
     session_epoch: str = Field(pattern="^[0-9a-f]{64}$", json_schema_extra={"readOnly": True})
@@ -73,7 +77,12 @@ def source(request: Request) -> bytes:
 
 def public_identity(row, expires) -> Identity:
     epoch = sha256(b"asset-registry/session-epoch/v1\x00" + row["session_id"].bytes).hexdigest()
-    return Identity(user=User.model_validate(dict(row)), expires_at=expires, session_epoch=epoch)
+    return Identity(
+        must_change_password=row["must_change_password"],
+        user=User.model_validate(dict(row)),
+        expires_at=expires,
+        session_epoch=epoch,
+    )
 
 
 def cookie(response: Response, service: AuthService, secret: str = ""):
@@ -151,11 +160,15 @@ def logout(body: Input, request: Request) -> Response:
     return response
 
 
+change_errors = responses(401, 403, 409, 415, 422, 429)
+change_errors[409]["description"] = "AUTH_VERSION_LIMIT"
+
+
 @router.post(
     "/change-password",
     operation_id="changePassword",
     status_code=204,
-    responses=responses(401, 403, 415, 422, 429),
+    responses=change_errors,
     openapi_extra={"security": WRITE_SECURITY},
 )
 def change_password(body: ChangePassword, request: Request) -> Response:

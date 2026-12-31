@@ -87,9 +87,13 @@ docker compose run --rm --user "$(id -u):$(id -g)" \
   migrate alembic revision --autogenerate -m "describe change"
 ```
 
-### 資産テーブルへの移行
+### 移行の実行
 
-現行 head は `0004_loans`。旧 API と新 API の混在を避ける。書き込みを停止し、既存環境ではバックアップと復旧手順を確認してから、更新した移行イメージで `docker compose run --rm migrate alembic upgrade head` を実行する。`docker compose run --rm migrate alembic current` の head と API 再起動後の `/readyz` を確認する。初回起動では Compose の移行ジョブが適用する。
+現行 head は `0005_user_management`。旧 API と新 API の混在を避ける。書き込みを停止し、既存環境ではバックアップと復旧手順を確認してから、更新した移行イメージで `docker compose run --rm migrate alembic upgrade head` を実行する。`docker compose run --rm migrate alembic current` の head と API 再起動後の `/readyz` を確認する。初回起動では Compose の移行ジョブが適用する。
+
+[0005の実測と制限](m3-06-stage-2.md)。移行ロールで実行し、旧書込みを停止したまま6表の件数・既存列・参照、監査制約、列権限を移行前の記録と突合する。旧headに認証版上限、利用者ありで有効ADMIN不在、制約・権限の逸脱があれば切替を中止し保守判断を求める。既存ユーザーの初期編集トークンは移行時に発行。新規の初期管理者は更新後のCLIを使う。
+
+0004への降格前にも新しい書込元をすべて止め、保留中の要求がないことを管理者が確認する。仮資格・新監査・新形式の本人変更またはCLI監査・管理枠・認証版終端などを検出した場合は降格を中止する。履歴の削除や直接SQLによる補正を避け、前方修正または承認済みバックアップ復元を判断する。降格可能時も編集値は失われ、再適用では別の値を発行する。旧版と新版を混在させない。
 
 旧 head `0003_assets` では [ADR-0015](adr/0015-asset-model.md) の列権限を使い、asset_app の資産操作を参照、登録、基本情報・版・更新日時の更新に限定する。既存監査が [ADR-0016](adr/0016-asset-api-audit.md) の許可表に合わない場合は移行が取り消される。履歴を書き換えず原因を調べ、管理者に対応を確認する。
 

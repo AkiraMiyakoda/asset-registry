@@ -18,15 +18,22 @@ def create_admin(engine: Engine, email: str, name: str, password_hash: str) -> b
         if conn.scalar(text("SELECT EXISTS (SELECT 1 FROM asset_registry.users)")):
             return False
         user_id = uuid4()
+        token = uuid4()
         conn.execute(
             text("""
             INSERT INTO asset_registry.users
-            (id,email,display_name,role,password_hash,is_active,created_at,updated_at)
-            VALUES (:id,:email,:name,'ADMIN',:hash,true,clock_timestamp(),clock_timestamp())
+            (edit_token,id,email,display_name,role,password_hash,is_active,created_at,updated_at)
+            VALUES (:token,:id,:email,:name,'ADMIN',:hash,true,clock_timestamp(),clock_timestamp())
         """),
-            {"id": user_id, "email": email, "name": name, "hash": password_hash},
+            {"id": user_id, "token": token, "email": email, "name": name, "hash": password_hash},
         )
-        audit(conn, "bootstrap_admin", uuid4(), target=user_id, details={"source": "cli"})
+        audit(
+            conn,
+            "bootstrap_admin",
+            uuid4(),
+            target=user_id,
+            details={"edit_token_after": str(token)},
+        )
         return True
 
 

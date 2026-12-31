@@ -12,7 +12,40 @@ URL = f"{BASE}/assets/{uuid4()}"
 def test_contract():
     paths = create_app().openapi()["paths"]
     operations = {v["operationId"]: v for ops in paths.values() for v in ops.values()}
-    assert len(operations) == 19
+    # Independent inventory: M3-1 and earlier, then the M3-06 additions.
+    existing = {
+        "getHealth",
+        "getReadiness",
+        "getDashboard",
+        "getCurrentUser",
+        "getCsrfToken",
+        "login",
+        "logout",
+        "changePassword",
+        "listAssets",
+        "createAsset",
+        "getAsset",
+        "updateAsset",
+        "checkoutAsset",
+        "returnAsset",
+        "startMaintenance",
+        "endMaintenance",
+        "retireAsset",
+        "listLoans",
+        "listBorrowers",
+    }
+    management = {
+        ("get", "/api/v1/users"): "listUsers",
+        ("post", "/api/v1/users"): "createUser",
+        ("get", "/api/v1/users/{id}"): "getUser",
+        ("patch", "/api/v1/users/{id}"): "updateUser",
+        ("post", "/api/v1/users/{id}/reset-password"): "resetUserPassword",
+    }
+    assert len(existing) == 19 and len(management) == 5
+    assert sum(len(ops) for ops in paths.values()) == len(operations) == 24
+    assert set(operations) == existing | set(management.values())
+    for (method, path), expected in management.items():
+        assert paths[path][method]["operationId"] == expected
     for op in (
         "checkoutAsset",
         "returnAsset",

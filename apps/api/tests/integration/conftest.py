@@ -10,10 +10,10 @@ from sqlalchemy.pool import Pool
 from tests.seed_e2e import isolated_port
 
 
-def verify_connection(raw, compose, port):
+def verify_connection(raw, compose, port, database="asset_registry_test"):
     info = raw.info
     if (info.host, info.port, info.dbname, info.user) not in {
-        ("127.0.0.1", port, "asset_registry_test", role) for role in ("asset_app", "asset_migrator")
+        ("127.0.0.1", port, database, role) for role in ("asset_app", "asset_migrator")
     }:
         raise ValueError("Unexpected integration connection")
     with raw.transaction(), raw.cursor() as cursor:
@@ -22,7 +22,7 @@ def verify_connection(raw, compose, port):
         FROM pg_stat_activity WHERE pid=pg_backend_pid()""")
         db, user, server_port, pid, started = cursor.fetchone()
         if (db, user, server_port) != (
-            "asset_registry_test",
+            database,
             info.user,
             5432,
         ) or pid != info.backend_pid:
@@ -39,7 +39,7 @@ def verify_connection(raw, compose, port):
             "-U",
             "postgres",
             "-d",
-            "asset_registry_test",
+            database,
             "-c",
             f"SELECT extract(epoch from backend_start)::text FROM pg_stat_activity WHERE pid={int(pid)} AND datname=current_database() AND usename='{user}'",
         )
@@ -49,6 +49,7 @@ def verify_connection(raw, compose, port):
 
 @pytest.fixture(autouse=True)
 def isolated_integration(compose):
+    destinations = {"asset_registry_test"}
     port = isolated_port()
     app = Path(os.environ["TEST_DB_APP_FILE"])
     migration = Path(os.environ["TEST_DB_MIGRATION_FILE"])
@@ -63,10 +64,12 @@ def isolated_integration(compose):
         raise ValueError("Unexpected isolated credential paths")
 
     def guard(raw, record):
-        verify_connection(raw, compose, port)
+        if raw.info.dbname not in destinations:
+            raise ValueError("Unexpected integration database")
+        verify_connection(raw, compose, port, raw.info.dbname)
 
     event.listen(Pool, "connect", guard)
     try:
-        yield
+        yield destinations
     finally:
         event.remove(Pool, "connect", guard)

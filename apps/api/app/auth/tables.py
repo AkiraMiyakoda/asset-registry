@@ -38,6 +38,15 @@ users = Table(
     Column("password_hash", Text, nullable=False),
     Column("is_active", Boolean, nullable=False),
     Column("auth_version", BigInteger, nullable=False, server_default="1"),
+    Column("edit_token", Uuid, nullable=False),
+    Column("must_change_password", Boolean, nullable=False, server_default=text("false")),
+    timestamp("temporary_expires_at", nullable=True),
+    CheckConstraint(
+        "must_change_password = (temporary_expires_at IS NOT NULL)", name="users_temporary_pair"
+    ),
+    CheckConstraint(
+        "uuid_extract_version(edit_token) IS NOT DISTINCT FROM 4", name="users_token_v4"
+    ),
     timestamp("created_at"),
     timestamp("updated_at"),
     CheckConstraint(
@@ -86,7 +95,7 @@ login_limits = Table(
     Column("attempts", Integer, nullable=False),
     timestamp("expires_at"),
     CheckConstraint(
-        "scope IN ('login_account','login_source','change_account','change_source','global')",
+        "scope IN ('login_account','login_source','change_account','change_source','global','management_account','management_source')",
         name="login_limits_scope_allowed",
     ),
     CheckConstraint("length(subject_key) = 32", name="login_limits_key_length"),
@@ -114,7 +123,9 @@ audit_logs = Table(
     OR (action IN ('auth.login_failed','auth.login_limited') AND target_type='unknown'
       AND actor_id IS NULL AND target_id IS NULL)
     OR (action IN ('asset.created','asset.updated','asset.checked_out','asset.returned','asset.maintenance_started','asset.maintenance_ended','asset.retired') AND target_type='asset'
-      AND actor_id IS NOT NULL AND target_id IS NOT NULL)""",
+      AND actor_id IS NOT NULL AND target_id IS NOT NULL)
+    OR (action IN ('user.created','user.updated','user.promoted','user.demoted','user.disabled','user.reactivated','user.password_reset')
+      AND target_type='user' AND actor_id IS NOT NULL AND target_id IS NOT NULL)""",
         name="audit_logs_operation",
     ),
     CheckConstraint("jsonb_typeof(details) = 'object'", name="audit_logs_details_object"),
