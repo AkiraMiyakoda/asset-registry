@@ -163,3 +163,16 @@ def verify_operations(conn, operations, assets, users, loans, issued=None):
         ] += 1
     require(actual == expected)
     verify_loans(conn, loans, users, assets)
+
+
+def check_unmanaged(conn, expected):
+    """No legitimate management writes in pre-API fixtures."""
+    rows = conn.execute(
+        text("""SELECT id::text, edit_token::text FROM asset_registry.users
+        WHERE NOT must_change_password AND temporary_expires_at IS NULL""")
+    ).all()
+    if dict(rows) != expected or conn.scalar(
+        text("""SELECT EXISTS(SELECT FROM asset_registry.login_limits WHERE scope LIKE 'management%')
+       OR EXISTS(SELECT FROM asset_registry.audit_logs WHERE action LIKE 'user.%')""")
+    ):
+        raise RuntimeError("User fixture ownership lost")

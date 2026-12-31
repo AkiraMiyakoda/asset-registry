@@ -14,6 +14,7 @@ compose_files=(-f "$root/compose.yaml" -f "$root/tests/compose.test.yaml")
 if [[ "$mode" != fault ]]; then
   export TEST_AUTH_KEY_DIR="$scratch"
   compose_files+=(-f "$root/tests/compose.auth-test.yaml")
+  compose_files+=(-f "$root/tests/compose.identity-test.yaml")
 fi
 
 compose() {

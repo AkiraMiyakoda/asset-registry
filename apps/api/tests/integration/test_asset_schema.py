@@ -7,6 +7,7 @@ from alembic.operations import Operations
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
+from tests import auth_receipts
 from tests.integration.test_postgres import engine
 
 
@@ -77,6 +78,7 @@ def test_columns_and_constraints(schema):
 def test_audit_matrix_and_migration(schema):
     migration = import_module("migrations.versions.0003_assets")
     with Operations.context(MigrationContext.configure(schema)):
+        import_module("migrations.versions.0005_user_management").downgrade()
         import_module("migrations.versions.0004_loans").downgrade()
         assert not schema.scalar(
             text(
@@ -201,10 +203,24 @@ def test_joint_cleanup(schema, phase):
             key = assets.issue("asset")
             audit_id = assets.issue("audit")
             request = uuid4()
-            schema.execute(
+            created, updated = schema.execute(
                 text("""INSERT INTO asset_registry.assets(id,asset_code,name,category)
-                VALUES(:key,'TEST','fixture','fixture')"""),
+                VALUES(:key,'TEST','fixture','fixture') RETURNING created_at,updated_at"""),
                 {"key": key},
+            ).one()
+            assets.rows[str(key)] = dict(
+                id=str(key),
+                asset_code="TEST",
+                name="fixture",
+                category="fixture",
+                status="AVAILABLE",
+                version=1,
+                manufacturer=None,
+                model=None,
+                serial_number=None,
+                notes=None,
+                created_at=created,
+                updated_at=updated,
             )
             schema.execute(
                 text("""INSERT INTO asset_registry.audit_logs
@@ -228,11 +244,7 @@ def test_joint_cleanup(schema, phase):
                     details=dict(status="AVAILABLE", version=1),
                 )
             )
-            schema.execute(
-                text("""INSERT INTO asset_registry.sessions
-                SELECT gen_random_uuid(),id,uuid_send(id)||uuid_send(id),1,now(),
-                now()+interval '1 hour',NULL FROM asset_registry.users""")
-            )
+            auth_receipts.fixture_sessions(schema, (owner, assets.second))
             schema.execute(
                 text("""INSERT INTO asset_registry.login_limits VALUES
                 ('login_account',decode(repeat('01',32),'hex'),now(),1,now()+interval '1 hour')""")
@@ -247,7 +259,7 @@ def test_joint_cleanup(schema, phase):
             elif phase == "third":
                 schema.execute(
                     text("""INSERT INTO asset_registry.users
-                SELECT gen_random_uuid(),'third@example.com','third','MEMBER','fixture',true,1,now(),now()""")
+                SELECT gen_random_uuid(),'third@example.com','third','MEMBER','fixture',true,1,now(),now(),gen_random_uuid()""")
                 )
             elif phase == "second":
                 schema.execute(
@@ -280,6 +292,7 @@ def test_loan_schema(schema):
     c = schema
     migration = import_module("migrations.versions.0004_loans")
     with Operations.context(MigrationContext.configure(c)):
+        import_module("migrations.versions.0005_user_management").downgrade()
         migration.downgrade()
         c.execute(
             text("""INSERT INTO asset_registry.users(id,email,display_name,role,password_hash,is_active,created_at,updated_at)

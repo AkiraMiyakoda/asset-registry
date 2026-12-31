@@ -10,8 +10,8 @@ from urllib.parse import quote
 from uuid import uuid4
 
 import httpx
-from sqlalchemy import text
 
+from tests import auth_receipts
 from tests.conftest import eventually
 from tests.integration.test_auth import EMAIL, OLD, ORIGIN
 from tests.integration.test_auth import auth_environment as auth_environment
@@ -24,7 +24,15 @@ def host_api(out, err):
         port = listener.getsockname()[1]
         fd = listener.fileno()
         with subprocess.Popen(
-            [sys.executable, "-m", "uvicorn", "app.main:app", "--no-access-log", "--fd", str(fd)],
+            [
+                sys.executable,
+                "-m",
+                "uvicorn",
+                "tests.auth_receipts:app",
+                "--no-access-log",
+                "--fd",
+                str(fd),
+            ],
             pass_fds=(fd,),
             stdout=out,
             stderr=err,
@@ -97,20 +105,26 @@ def verify(streams, expected, private):
     assert expected == observed
 
 
-def test_host_and_docker_logs(auth_environment, api, compose):
+def test_host_and_docker_logs(auth_environment, api, compose, monkeypatch, tmp_path):
     _, db = auth_environment
     with db.begin() as conn:
         conn.execute(
-            text("UPDATE asset_registry.users SET role='MEMBER' WHERE email=:email"),
+            auth_receipts.fixture_sql(
+                "UPDATE asset_registry.users SET role='MEMBER' WHERE email=:email"
+            ),
             {"email": EMAIL},
         )
+    journal = tmp_path / "receipts"
+    monkeypatch.setenv("T5_PRIVATE_DIR", str(journal))
     with TemporaryFile() as out, TemporaryFile() as err:
         with host_api(out, err) as client:
             expected, private = exercise(client)
         out.seek(0)
         err.seek(0)
         verify([out.read().decode(), err.read().decode()], expected, private)
+    auth_receipts.foreign(journal)
     expected, private = exercise(api)
+    auth_receipts.in_container()
     cid = compose("ps", "-q", "api")
     logs = subprocess.run(
         ["docker", "logs", cid], capture_output=True, text=True, timeout=10, check=True

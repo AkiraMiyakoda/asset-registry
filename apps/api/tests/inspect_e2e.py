@@ -10,7 +10,7 @@ from pathlib import Path
 from sqlalchemy import text
 
 from app.persistence.database import DatabaseSettings, create_database_engine
-from tests.seed_e2e import isolated_port, verify_owner
+from tests.seed_e2e import isolated_port, receive, verify_owner
 
 
 def require(ok):
@@ -40,7 +40,7 @@ def check_snapshot(conn, evidence):
     # verify_owner matches the full audit multiset, including request, actor and details.
     verify_owner(
         conn,
-        evidence["owner"],
+        receive(evidence["owner"]),
         evidence["assets"],
         evidence["loans"],
         evidence["operations"],

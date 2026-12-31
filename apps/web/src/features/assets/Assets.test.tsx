@@ -55,6 +55,7 @@ function mount(
   history.replaceState(saved ? { session_epoch: saved } : null, '', hash);
   const identity = {
     user: { id, role, email: 'asset@example.com', display_name: '担当者' },
+    must_change_password: false,
     expires_at: '2030-01-01T00:00:00Z',
     session_epoch: epoch,
   };

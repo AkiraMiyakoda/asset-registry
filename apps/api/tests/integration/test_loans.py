@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import event, text
 
 from app.api.asset_models import MAX_VERSION as L
+from tests import auth_receipts
 from tests.conftest import eventually
 from tests.inspect_e2e import api_time
 from tests.integration import operation_ledger
@@ -48,11 +49,15 @@ def test_policy(stores, caplog):
     with stores.begin() as c:
         second = str(
             c.scalar(
-                text("UPDATE asset_registry.users SET role='MEMBER' WHERE email=:e RETURNING id"),
+                auth_receipts.fixture_sql(
+                    "UPDATE asset_registry.users SET role='MEMBER' WHERE email=:e RETURNING id"
+                ),
                 {"e": OTHER},
             )
         )
-        c.execute(text("UPDATE asset_registry.users SET display_name='同名%_'"))
+        c.execute(
+            auth_receipts.fixture_sql("UPDATE asset_registry.users SET display_name='同名%_'")
+        )
     with browser() as (a, _), browser(True) as (b, _):
         first = me(a)
         url = create(a)
@@ -120,7 +125,10 @@ def test_policy(stores, caplog):
         assert a.post(url + "/return", json={"version": 7}).status_code == 409
         with stores.begin() as c:
             c.execute(
-                text("UPDATE asset_registry.users SET is_active=false WHERE id=:id"), {"id": second}
+                auth_receipts.fixture_sql(
+                    "UPDATE asset_registry.users SET is_active=false WHERE id=:id"
+                ),
+                {"id": second},
             )
         assert a.get(candidates).json()["total"] == 1
         for key in (second, str(uuid4())):
@@ -167,6 +175,9 @@ def test_boundaries(stores):
                         text("UPDATE asset_registry.assets SET version=:v WHERE id=:id"),
                         dict(v=version, id=url.split("/")[-1]),
                     )
+                # This committed test setup bypasses HTTP. Record the planned boundary,
+                # never a value read back from the database.
+                stores.ledger.rows[url.split("/")[-1]]["version"] = version
                 before = state(stores)
                 obj = c.get(url).json()
                 assert c.patch(url, json=dict(name=obj["name"], version=version)).status_code == 200
@@ -388,15 +399,20 @@ def test_wait_recheck(stores, point, scenario):
             if scenario == "disable":
                 extra["borrower_id"] = str(stores.ledger.second)
                 hold.execute(
-                    text("UPDATE asset_registry.users SET is_active=false WHERE id=:id"),
+                    auth_receipts.fixture_sql(
+                        "UPDATE asset_registry.users SET is_active=false WHERE id=:id"
+                    ),
                     {"id": stores.ledger.second},
                 )
             if scenario == "role":
                 hold.execute(
-                    text("UPDATE asset_registry.users SET role='MEMBER' WHERE id=:id"), {"id": uid}
+                    auth_receipts.fixture_sql(
+                        "UPDATE asset_registry.users SET role='MEMBER' WHERE id=:id"
+                    ),
+                    {"id": uid},
                 )
             if scenario == "revoke":
-                invalidate_sessions(hold, uid)
+                invalidate_sessions(hold.execution_options(t5_setup=True), uid)
             result = pool.submit(
                 send,
                 a,
@@ -408,7 +424,7 @@ def test_wait_recheck(stores, point, scenario):
             prove_wait(observer, queue.get(timeout=1.5), physical(hold), point)
             if scenario == "expire":
                 hold.execute(
-                    text(
+                    auth_receipts.fixture_sql(
                         "UPDATE asset_registry.sessions SET expires_at=clock_timestamp() WHERE user_id=:id"
                     ),
                     {"id": uid},
@@ -437,7 +453,7 @@ def test_atomicity(stores):
                             conn.execute(text("SELECT 1 FROM asset_registry.audit_logs"))
                         elif failure == "final":
                             conn.execute(
-                                text(
+                                auth_receipts.fixture_sql(
                                     "UPDATE asset_registry.sessions SET revoked_at=clock_timestamp()"
                                 )
                             )
@@ -518,7 +534,7 @@ def test_revocation_after_business(stores):
                         waiting.put(physical(conn))
 
                 event.listen(conn, "before_cursor_execute", watch_user)
-                invalidate_sessions(conn, uid)
+                invalidate_sessions(conn.execution_options(t5_setup=True), uid)
 
         engine = c.app.state.auth.engine
         event.listen(engine, "after_cursor_execute", pause)
@@ -545,7 +561,10 @@ def test_revocation_after_business(stores):
 def test_member_edges_and_broken_state(stores):
     with stores.begin() as conn:
         conn.execute(
-            text("UPDATE asset_registry.users SET role='MEMBER' WHERE email=:e"), dict(e=OTHER)
+            auth_receipts.fixture_sql(
+                "UPDATE asset_registry.users SET role='MEMBER' WHERE email=:e"
+            ),
+            dict(e=OTHER),
         )
     with browser() as (a, _), browser(True) as (b, _):
         url = create(a)
@@ -610,7 +629,10 @@ def test_other_loans_do_not_move_member_pages(stores, caplog, monkeypatch, delta
     caplog.set_level(logging.INFO, logger="uvicorn.error")
     with stores.begin() as conn:
         conn.execute(
-            text("UPDATE asset_registry.users SET role='MEMBER' WHERE email=:e"), {"e": OTHER}
+            auth_receipts.fixture_sql(
+                "UPDATE asset_registry.users SET role='MEMBER' WHERE email=:e"
+            ),
+            {"e": OTHER},
         )
     with browser() as (admin, _), browser(True) as (member, _):
         url = create(admin)
