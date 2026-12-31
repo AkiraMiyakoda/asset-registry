@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api } from '../../api/client';
@@ -39,6 +40,21 @@ const row: Row = {
   is_active: sample.is_active,
 };
 const page = { total: 1, items: [row], page: 1, page_size: 20 };
+
+// Apply the wire query to synthetic rows, not to the form's current inputs.
+function listPage(url: URL, rows: Row[]) {
+  const params = url.searchParams;
+  const q = (params.get('q') ?? '').toLowerCase();
+  const role = params.get('role');
+  const active = params.get('is_active');
+  const items = rows.filter(
+    (u) =>
+      (!role || u.role === role) &&
+      (!active || String(u.is_active) === active) &&
+      [u.display_name, u.email].some((text) => text.toLowerCase().includes(q)),
+  );
+  return Response.json({ ...page, items, total: items.length });
+}
 const token = '00000000-0000-4000-8000-000000000004';
 const button = (name: string) =>
   screen.getByRole('button', { name }) as HTMLButtonElement;
@@ -103,6 +119,8 @@ function setup(
     expires_at: '2030-03-01T12:00:00Z',
   };
   let currentDetail = detail;
+  const identityReads: { afterWrites: number; name: string; epoch: string }[] =
+    [];
   const calls: Request[] = [];
   const writes: Request[] = [];
   // jsdom lacks native dialog presentation; exercise confirmation logic only.
@@ -128,7 +146,19 @@ function setup(
   });
   vi.stubGlobal('fetch', async (req: Request) => {
     const url = new URL(req.url);
-    if (url.pathname.endsWith('/me')) return Response.json(actor);
+    if (
+      req.method === 'GET' &&
+      url.pathname === '/api/v1/auth/me' &&
+      !url.search
+    ) {
+      // Save scalar values: later fixture updates must not rewrite earlier reads.
+      identityReads.push({
+        afterWrites: writes.length,
+        name: actor.user.display_name,
+        epoch: actor.session_epoch,
+      });
+      return Response.json(actor);
+    }
     if (url.pathname.endsWith('/csrf'))
       return Response.json({ csrf_token: 'unit' });
     calls.push(req);
@@ -145,11 +175,14 @@ function setup(
         { code: 'NOT_FOUND', message: 'mock only', request_id: token },
         { status: 404 },
       );
-    return Response.json(url.pathname === endpoint ? page : currentDetail);
+    return url.pathname === endpoint
+      ? listPage(url, [row])
+      : Response.json(currentDetail);
   });
   render(<AuthPanel userWrites={enabled ? api : undefined} />);
   return {
     actor,
+    identityReads,
     calls,
     writes,
     replaceDetail: (next: Detail) => {
@@ -200,8 +233,43 @@ it('標準起動で実書込みと仮資格入力は停止', async () => {
   expect(writes).toHaveLength(0);
 });
 it('条件を絞り込み、解除する。検索条件はページURL・履歴に残さない', async () => {
-  const { calls } = setup(directory);
+  // Each negative control misses exactly one of q, role and is_active.
+  const byName: Row = {
+    ...row,
+    id: '00000000-0000-4000-8000-000000000012',
+    display_name: 'UNIT担当',
+    email: 'name@example.com',
+  };
+  const otherName: Row = {
+    ...row,
+    id: '00000000-0000-4000-8000-000000000010',
+    display_name: '一般担当',
+    email: 'ordinary@example.com',
+  };
+  const admin: Row = {
+    ...row,
+    id: '00000000-0000-4000-8000-000000000011',
+    display_name: '担当管理者',
+    email: 'admin-unit@example.com',
+    role: 'ADMIN',
+  };
+  const inactive: Row = {
+    ...row,
+    id: '00000000-0000-4000-8000-000000000005',
+    display_name: '休止担当',
+    email: 'past-unit@example.com',
+    is_active: false,
+  };
+  const all = [byName, otherName, inactive, admin, row];
+  const { calls } = readOnly(directory, (req) =>
+    listPage(new URL(req.url), all),
+  );
   await screen.findByRole('link', { name: sample.display_name });
+  const visibleNames = () =>
+    screen
+      .getAllByRole('listitem')
+      .map((li) => within(li).getByRole('link').textContent);
+  expect(visibleNames()).toEqual(all.map((u) => u.display_name));
   change('q', '  unit  ');
   change('role', 'MEMBER');
   change('active', 'true');
@@ -220,9 +288,53 @@ it('条件を絞り込み、解除する。検索条件はページURL・履歴�
   expect(location.hash).toBe(directory);
   expect(history.state).toEqual({ session_epoch: epoch });
   await screen.findByRole('link', { name: sample.display_name });
+  expect(visibleNames()).toEqual([byName.display_name, sample.display_name]);
+  expect(screen.getByText(row.email)).toBeTruthy();
+  expect(screen.getByText(byName.email)).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toContain('全2件');
+  expect([...query.keys()]).toHaveLength(5);
   click('条件をクリア');
   await waitFor(() => expect(calls).toHaveLength(3));
-  expect(new URL(calls[2]!.url).searchParams.has('q')).toBe(false);
+  const clear = new URL(calls[2]!.url);
+  expect(clear.searchParams.has('q')).toBe(false);
+  expect(calls[2]!.method).toBe('GET');
+  expect(clear.pathname).toBe(endpoint);
+  expect([...clear.searchParams].sort()).toEqual([
+    ['page', '1'],
+    ['page_size', '20'],
+  ]);
+  await screen.findByRole('link', { name: otherName.display_name });
+  expect(visibleNames()).toEqual(all.map((u) => u.display_name));
+  expect(screen.getByRole('status').textContent).toContain('全5件');
+  expect(location.hash).toBe(directory);
+  expect(history.state).toEqual({ session_epoch: epoch });
+});
+it('部分一致だけでは表示せず、状態の切替で該当が0件から1件になる', async () => {
+  const onlyInactive: Row = { ...row, is_active: false };
+  const { calls } = readOnly(directory, (req) =>
+    listPage(new URL(req.url), [onlyInactive]),
+  );
+  await screen.findByRole('link', { name: row.display_name });
+  change('q', '管理');
+  change('active', 'true');
+  click('検索');
+  await screen.findByText('該当するユーザーはいません。');
+  expect(screen.queryByRole('link', { name: row.display_name })).toBeNull();
+  expect(screen.getByRole('status').textContent).toContain('全0件');
+  change('active', 'false');
+  click('検索');
+  await screen.findByRole('link', { name: row.display_name });
+  expect(screen.getByText('一般利用者 ・ 無効')).toBeTruthy();
+  expect(calls).toHaveLength(3);
+  expect(screen.getByRole('status').textContent).toContain('全1件');
+  expect(
+    calls.map((r) => new URL(r.url).searchParams.get('is_active')),
+  ).toEqual([null, 'true', 'false']);
+  expect(calls.map((r) => new URL(r.url).searchParams.get('q'))).toEqual([
+    null,
+    '管理',
+    '管理',
+  ]);
 });
 it('長すぎる検索語を送らない', async () => {
   const { calls } = setup(directory);
@@ -254,6 +366,145 @@ it('本人は表示名だけ編集できる', async () => {
     edit_token: sample.edit_token,
   });
 });
+it('本人表示名の更新成功後に同じ認証世代で本人情報と対象詳細を取り直す', async () => {
+  const owner: Detail = {
+    ...sample,
+    id: other,
+    role: 'ADMIN',
+    display_name: '操作担当',
+    email: 'actor@example.com',
+  };
+  const renamed = {
+    ...owner,
+    display_name: '変更後の本人',
+    edit_token: token,
+    updated_at: '2026-10-03T03:00:00Z',
+  };
+  const detailPath = directory + '/' + owner.id;
+  const { actor, calls, writes, identityReads, replaceDetail } = setup(
+    detailPath + '/edit',
+    owner,
+    () => {
+      actor.user.display_name = renamed.display_name;
+      replaceDetail(renamed);
+      return Response.json(renamed, { status: 200 });
+    },
+  );
+  await screen.findByText('基本情報の更新');
+  const actorLabel = () =>
+    within(screen.getByRole('navigation')).getByText(/\(ADMIN\)$/).textContent;
+  expect(actorLabel()).toBe(owner.display_name + ' (ADMIN)');
+  expect(screen.getByDisplayValue(owner.display_name)).toBeTruthy();
+  change('display_name', renamed.display_name);
+  click('内容を確認');
+  expect(screen.getByRole('dialog').textContent).toContain(
+    owner.display_name + ' → ' + renamed.display_name,
+  );
+  expect(writes).toHaveLength(0);
+  click('基本情報の更新を確定');
+  await screen.findByText('ユーザー詳細（本人）');
+  expect(location.hash).toBe(detailPath);
+  expect(history.state).toEqual({ session_epoch: epoch });
+  expect(
+    identityReads.some(
+      (r) => r.afterWrites === 0 && r.name === owner.display_name,
+    ),
+  ).toBe(true);
+  expect(identityReads.filter((r) => r.afterWrites === 1)).toContainEqual({
+    afterWrites: 1,
+    name: renamed.display_name,
+    epoch,
+  });
+  expect(actorLabel()).toBe(renamed.display_name + ' (ADMIN)');
+  expect(
+    screen.getByText(renamed.display_name, { selector: 'strong' }),
+  ).toBeTruthy();
+  expect(document.body.textContent).not.toContain(owner.display_name);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  const ownerUrl = endpoint + '/' + owner.id;
+  expect(calls.map((r) => [r.method, new URL(r.url).pathname])).toEqual([
+    ['GET', ownerUrl],
+    ['PATCH', ownerUrl],
+    ['GET', ownerUrl],
+  ]);
+  await expectWrite(writes, 'PATCH', ownerUrl, {
+    display_name: renamed.display_name,
+    edit_token: owner.edit_token,
+  });
+});
+
+it.each(['ロール変更', '登録', 'パスワード再設定'])(
+  '%s：同じ確認へ2回の確定クリックが届いても送信1件、応答後も再送なし',
+  async (action) => {
+    const create = action === '登録',
+      reset = action === 'パスワード再設定';
+    const result: Detail = {
+      ...sample,
+      role: reset || create ? 'MEMBER' : 'ADMIN',
+      must_change_password: create || reset,
+      edit_token: token,
+    };
+    let complete!: (response: Response) => void;
+    const held = new Promise<Response>((resolve) => {
+      complete = resolve;
+    });
+    const { writes, calls, replaceDetail } = setup(
+      create ? directory + '/new' : path,
+      sample,
+      () => held,
+    );
+    await screen.findByText(action);
+    if (create) {
+      change('display_name', sample.display_name);
+      change('email', sample.email);
+    } else click(action);
+    if (create || reset) fill();
+    else click('内容を確認');
+    const confirm = button(action + 'を確定');
+    const clicks = vi.fn();
+    confirm.addEventListener('click', clicks);
+    expect(writes).toHaveLength(0);
+    // Both clicks reach the mounted button before React removes the dialog.
+    // Count entry to preflight too: a later abort must not mask a second intent.
+    const locks = vi.spyOn(navigator.locks, 'request');
+    act(() => {
+      fireEvent.click(confirm);
+      expect(confirm.isConnected).toBe(true);
+      fireEvent.click(confirm);
+    });
+    expect(clicks).toHaveBeenCalledTimes(2);
+    expect(locks).toHaveBeenCalledTimes(1);
+    locks.mockRestore();
+    await screen.findByText('処理中です…');
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    replaceDetail(result);
+    await act(async () =>
+      complete(Response.json(result, { status: create ? 201 : 200 })),
+    );
+    await screen.findByText('ユーザー詳細');
+    expect(calls.map((c) => c.method)).toEqual(
+      create ? ['POST', 'GET'] : ['GET', reset ? 'POST' : 'PATCH', 'GET'],
+    );
+    if (create)
+      await expectWrite(writes, 'POST', endpoint, {
+        initial_password: secret,
+        display_name: sample.display_name,
+        email: sample.email,
+        role: 'MEMBER',
+      });
+    else if (reset)
+      await expectWrite(writes, 'POST', target + '/reset-password', {
+        edit_token: sample.edit_token,
+        temporary_password: secret,
+      });
+    else
+      await expectWrite(writes, 'PATCH', target, {
+        edit_token: sample.edit_token,
+        role: 'ADMIN',
+      });
+  },
+);
 it('基本情報の正規化と編集競合後の再取得', async () => {
   const { writes, calls, replaceDetail } = setup(path + '/edit');
   await screen.findByText('基本情報の更新');
@@ -647,6 +898,8 @@ it('登録の応答喪失後に新たな一覧検索だけを行う', async () =
   await screen.findByRole('link', { name: sample.display_name });
   expect(writes).toHaveLength(1);
   expect(new URL(calls[1]!.url).searchParams.get('q')).toBe(sample.email);
+  expect(screen.getByText(sample.email)).toBeTruthy();
+  expect(calls.map((r) => r.method)).toEqual(['POST', 'GET']);
   expect(location.hash).toBe(directory);
 });
 it('利用者切替で遅着した詳細を破棄', async () => {
@@ -942,8 +1195,21 @@ it.each(['無効化', '再有効化', 'パスワード再設定'])(
   },
 );
 it('登録で異なるメールの201を受けても詳細へ遷移せず、正規化済みアドレスで照会を案内する', async () => {
-  const { calls, writes } = setup(directory + '/new', sample, () =>
-    Response.json({ ...sample, must_change_password: true }, { status: 201 }),
+  const match: Row = {
+    ...row,
+    id: other,
+    email: asciiEmail,
+    display_name: '検索一致担当',
+  };
+  const { calls, writes } = setup(
+    directory + '/new',
+    sample,
+    () =>
+      Response.json({ ...sample, must_change_password: true }, { status: 201 }),
+    'ADMIN',
+    true,
+    false,
+    (req) => listPage(new URL(req.url), [row, match]),
   );
   await screen.findByText('登録');
   change('email', international);
@@ -954,7 +1220,12 @@ it('登録で異なるメールの201を受けても詳細へ遷移せず、正�
   expect(location.hash).toBe(directory + '/new');
   expect(calls).toHaveLength(1);
   click('登録先メールで検索');
-  await screen.findByRole('link', { name: sample.display_name });
+  const hit = await screen.findByRole('link', { name: match.display_name });
+  expect(hit.getAttribute('href')).toBe(directory + '/' + match.id);
+  expect(screen.getByText(asciiEmail)).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toContain('全1件');
+  expect(screen.queryByRole('link', { name: sample.display_name })).toBeNull();
+  expect(calls.map((r) => r.method)).toEqual(['POST', 'GET']);
   expect(new URL(calls[1]!.url).searchParams.get('q')).toBe(asciiEmail);
   await expectWrite(writes, 'POST', endpoint, {
     display_name: sample.display_name,
