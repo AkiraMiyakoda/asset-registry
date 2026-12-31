@@ -30,6 +30,7 @@ import {
   type Query,
   type Writer,
 } from '../users/model';
+type PasswordField = 'current' | 'next' | 'confirm';
 type State = 'checking' | 'signed-out' | 'signed-in' | 'unavailable';
 const account = '#/account';
 
@@ -63,6 +64,11 @@ export function AuthPanel({ userWrites }: { userWrites?: Writer } = {}) {
   const [state, setState] = useState<State>('checking');
   const [session, setIdentity] = useState<Snapshot>();
   const [message, setMessage] = useState('');
+  const [problem, setProblem] = useState<{ field: PasswordField }>();
+  function passwordError(field: PasswordField, text: string) {
+    setProblem({ field });
+    setMessage(text + ' 3項目を再入力してください。');
+  }
   const [pending, setPending] = useState(false);
   const credentials = useRef<HTMLFormElement>(null);
   const current = useRef<Snapshot | undefined>(undefined);
@@ -84,6 +90,7 @@ export function AuthPanel({ userWrites }: { userWrites?: Writer } = {}) {
   const show = useCallback((view?: Snapshot, keepQuery = false) => {
     if (!keepQuery) setQuery(initial);
     credentials.current?.reset();
+    setProblem(undefined);
     current.current = view;
     lifetime.current?.abort();
     const controller = new AbortController();
@@ -264,8 +271,23 @@ export function AuthPanel({ userWrites }: { userWrites?: Writer } = {}) {
   }, [refresh, show]);
 
   useEffect(() => {
-    if (message) alert.current?.focus();
-  }, [message]);
+    if (!message) return;
+    if (!problem) alert.current?.focus();
+    else if (!pending) {
+      const input = credentials.current?.elements.namedItem(problem.field);
+      if (input instanceof HTMLInputElement) input.focus();
+    }
+  }, [message, problem, pending]);
+
+  function feedback(field: PasswordField) {
+    const invalid = problem?.field === field && !!message;
+    return {
+      'aria-invalid': invalid || undefined,
+      'aria-describedby': invalid
+        ? 'password-length password-error'
+        : 'password-length',
+    };
+  }
 
   function showError(status: number, headers: Headers, fallback: string) {
     const when =
@@ -410,11 +432,14 @@ export function AuthPanel({ userWrites }: { userWrites?: Writer } = {}) {
         }
         if (result.response.status === 422) {
           if (result.error?.code === 'CURRENT_PASSWORD_INVALID') {
-            setMessage('現在のパスワードを確認してください。');
+            passwordError('current', '現在のパスワードを確認してください。');
             return;
           }
           if (result.error?.code === 'PASSWORD_UNCHANGED') {
-            setMessage('現在とは異なる新しいパスワードを入力してください。');
+            passwordError(
+              'next',
+              '現在とは異なる新しいパスワードを入力してください。',
+            );
             return;
           }
         }
@@ -433,18 +458,28 @@ export function AuthPanel({ userWrites }: { userWrites?: Writer } = {}) {
     const values = new FormData(event.currentTarget);
     const current = String(values.get('current') ?? '');
     const next = String(values.get('next') ?? '');
-    if (
-      next !== values.get('confirm') ||
-      [current, next].some(
-        (v) => Array.from(v).length < 12 || Array.from(v).length > 128,
-      )
-    ) {
-      if (restricted) event.currentTarget.reset();
-      alert.current?.focus();
-      setMessage('パスワードは12〜128文字とし、確認欄と一致させてください。');
-      return;
-    }
+    const confirmation = values.get('confirm');
     event.currentTarget.reset();
+    const outside = (value: string) => {
+      const length = [...value].length;
+      return length < 12 || length > 128;
+    };
+    if (outside(current))
+      return passwordError(
+        'current',
+        '現在のパスワードは12〜128文字で入力してください。',
+      );
+    if (outside(next))
+      return passwordError(
+        'next',
+        '新しいパスワードは12〜128文字で入力してください。',
+      );
+    if (next !== confirmation)
+      return passwordError(
+        'confirm',
+        '新しいパスワードの確認欄が一致しません。',
+      );
+    setProblem(undefined);
     protectedAction('/api/v1/auth/change-password', {
       current_password: current,
       new_password: next,
@@ -464,7 +499,12 @@ export function AuthPanel({ userWrites }: { userWrites?: Writer } = {}) {
   return (
     <section aria-label="認証">
       {message && (
-        <div role="alert" tabIndex={-1} ref={alert}>
+        <div
+          role="alert"
+          id={problem ? 'password-error' : undefined}
+          tabIndex={-1}
+          ref={alert}
+        >
           {message}
         </div>
       )}
@@ -572,6 +612,13 @@ export function AuthPanel({ userWrites }: { userWrites?: Writer } = {}) {
               </p>
               <form
                 ref={credentials}
+                noValidate
+                onInput={() => {
+                  if (problem) {
+                    setProblem(undefined);
+                    setMessage('');
+                  }
+                }}
                 onSubmit={changePassword}
                 aria-busy={pending}
               >
@@ -584,6 +631,7 @@ export function AuthPanel({ userWrites }: { userWrites?: Writer } = {}) {
                   <input
                     disabled={pending}
                     name="current"
+                    {...feedback('current')}
                     required
                     type="password"
                     autoComplete="current-password"
@@ -594,7 +642,7 @@ export function AuthPanel({ userWrites }: { userWrites?: Writer } = {}) {
                   <input
                     disabled={pending}
                     name="next"
-                    aria-describedby="password-length"
+                    {...feedback('next')}
                     required
                     type="password"
                     autoComplete="new-password"
@@ -605,6 +653,7 @@ export function AuthPanel({ userWrites }: { userWrites?: Writer } = {}) {
                   <input
                     disabled={pending}
                     name="confirm"
+                    {...feedback('confirm')}
                     required
                     type="password"
                     autoComplete="new-password"
@@ -615,6 +664,7 @@ export function AuthPanel({ userWrites }: { userWrites?: Writer } = {}) {
                   type="reset"
                   disabled={pending}
                   onClick={() => {
+                    setProblem(undefined);
                     setMessage('');
                     credentials.current?.querySelector('input')?.focus();
                   }}

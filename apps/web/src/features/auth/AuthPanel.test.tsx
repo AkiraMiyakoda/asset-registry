@@ -145,6 +145,9 @@ it('validates the confirmation and changes the password', async () => {
   fireEvent.click(screen.getByRole('button', { name: '変更する' }));
   await screen.findByRole('alert');
   expect(fetch.mock.calls.length).toBe(3);
+  expect(screen.getAllByDisplayValue('')).toHaveLength(3);
+  fill('現在のパスワード', password);
+  fill('新しいパスワード', 'replacement long secret');
   fill('新しいパスワードの確認', 'replacement long secret');
   fireEvent.click(screen.getByRole('button', { name: '変更する' }));
   await waitFor(() =>
@@ -735,7 +738,11 @@ it.each([
   await screen.findByRole('heading', { name: requiredTitle });
   fireEvent.click(enterChange());
   const alert = await screen.findByRole('alert');
-  expect(document.activeElement).toBe(alert);
+  if (details.code) {
+    checkPasswordField(
+      details.code === 'CURRENT_PASSWORD_INVALID' ? 'current' : 'next',
+    );
+  } else expect(document.activeElement).toBe(alert);
   expect(screen.getAllByDisplayValue('')).toHaveLength(3);
   assertRestricted();
   expect(send).toHaveBeenCalledOnce();
@@ -871,3 +878,83 @@ it('drops a revoked session on visibility restore with no write', async () => {
   expect(screen.queryByText(identity.user.email)).toBeNull();
   expect(write).not.toHaveBeenCalled();
 });
+
+function checkPasswordField(target: string) {
+  const notice = screen.getByRole('alert');
+  expect(notice.textContent).toContain('3項目');
+  const inputs = document.querySelectorAll<HTMLInputElement>(
+    'input[type=password]',
+  );
+  expect(inputs).toHaveLength(3);
+  for (const input of inputs) {
+    expect(input.value).toBe('');
+    const affected = input.name === target;
+    expect(input.getAttribute('aria-invalid')).toBe(affected ? 'true' : null);
+    expect(
+      input.getAttribute('aria-describedby')?.split(' ').includes(notice.id),
+    ).toBe(affected);
+    expect(input === document.activeElement).toBe(affected);
+  }
+}
+
+it.each([false, true])(
+  '本人変更で3欄を消去し、同じ入力エラーの再発時にも該当欄へ案内する（強制=%s）',
+  async (forced) => {
+    const send = vi.fn();
+    prepare({
+      me: () => Response.json(forced ? limited : identity),
+      csrf: csrfReply,
+      'change-password': send,
+    });
+    render(<AuthPanel />);
+    await screen.findByRole('heading', {
+      name: forced ? requiredTitle : 'アカウント',
+    });
+    for (const [name, value] of [
+      ['current', 'short'],
+      ['next', 'あ'.repeat(129)],
+      ['confirm', 'different mock text'],
+      ['confirm', ''],
+    ] as const) {
+      const submit = enterChange();
+      const input = document.querySelector<HTMLInputElement>(
+        'input[name=' + name + ']',
+      )!;
+      fireEvent.change(input, { target: { value } });
+      fireEvent.click(submit);
+      checkPasswordField(name);
+      expect(send).not.toHaveBeenCalled();
+    }
+    const first = document.querySelector<HTMLInputElement>(
+      'input[name=current]',
+    )!;
+    fireEvent.input(first, { target: { value: 'example' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '入力を取り消す' }));
+    expect(first.value).toBe('');
+    expect(first.getAttribute('aria-invalid')).toBeNull();
+    expect(document.activeElement).toBe(first);
+  },
+);
+
+it.each([false, true])(
+  '本人変更の項目別拒否後も値を保持せず再入力へ案内（強制=%s）',
+  async (forced) => {
+    const send = vi.fn(() =>
+      Response.json({ code: 'CURRENT_PASSWORD_INVALID' }, { status: 422 }),
+    );
+    prepare({
+      me: () => Response.json(forced ? limited : identity),
+      csrf: csrfReply,
+      'change-password': send,
+    });
+    render(<AuthPanel />);
+    await screen.findByRole('heading', {
+      name: forced ? requiredTitle : 'アカウント',
+    });
+    fireEvent.click(enterChange());
+    await screen.findByRole('alert');
+    checkPasswordField('current');
+    expect(send).toHaveBeenCalledTimes(1);
+  },
+);

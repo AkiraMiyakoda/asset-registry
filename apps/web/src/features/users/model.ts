@@ -24,6 +24,42 @@ export const activeName = (active: boolean) => (active ? '有効' : '無効');
 export function validText(v: string, max: number) {
   return !!strip(v) && !invalid(v, max) && !/[\p{Cc}]/u.test(v);
 }
+// Match the API's ASCII comparison form. The server remains the final
+// email validator. URL is only used for local IDN conversion, never for I/O.
+export function canonicalEmail(raw: string) {
+  const email = strip(raw).toLowerCase();
+  if (!validText(email, 254)) return;
+  const [local, domain, extra] = email.split('@');
+  if (
+    !local ||
+    !domain ||
+    extra !== undefined ||
+    !/^[\x21-\x7e]+$/u.test(local) ||
+    /[^a-z0-9.\u0080-\u{10ffff}-]|\s/u.test(domain)
+  )
+    return;
+  try {
+    const host = new URL('https://' + domain).hostname;
+    const labels = host.split('.');
+    const result = local + '@' + host;
+    if (
+      labels.length < 2 ||
+      !/[a-z]/.test(labels.at(-1) ?? '') ||
+      labels.some(
+        (label) =>
+          !/^[a-z0-9-]+$/.test(label) ||
+          label.startsWith('-') ||
+          label.endsWith('-') ||
+          label.length > 63,
+      ) ||
+      result.length > 254
+    )
+      return;
+    return result;
+  } catch {
+    return;
+  }
+}
 function row(r: Row) {
   return (
     r &&

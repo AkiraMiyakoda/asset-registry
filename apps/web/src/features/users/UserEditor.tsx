@@ -4,6 +4,7 @@ import type { Access } from '../auth/session';
 import { invalid, strip } from '../assets/model';
 import { useRequest, type Failure } from '../assets/useRequest';
 import {
+  canonicalEmail,
   roleName,
   directory,
   initial,
@@ -171,17 +172,17 @@ function Confirm({
       ) : (
         user && <p>対象ユーザーの全端末のセッションが失効します。</p>
       )}
-      {disable && (
+      {disable && !terminal && !permanent && (
         <p>
           無効にするとログインできません。再有効化には新しい仮パスワードが必要で、一般利用者として復帰します。
         </p>
       )}
       {terminal && (
         <p className="error">
-          認証版が終端に達します。この操作は取り消せず、通常の操作で認証を復旧できません。
+          認証版が終端に達します。この操作は取り消せません。無効化後は再有効化できません。通常の操作で認証を復旧することもできません。
         </p>
       )}
-      {permanent && (
+      {permanent && !terminal && (
         <p className="error">
           認証版の残りが不足するため、無効化後は再有効化できません。
         </p>
@@ -271,7 +272,9 @@ export function UserEditor({
       ? strip(field(el, 'display_name'))
       : user!.display_name;
     const email =
-      self || !profile ? user!.email : strip(field(el, 'email')).toLowerCase();
+      self || !profile
+        ? user!.email
+        : (canonicalEmail(field(el, 'email')) ?? '');
     const role =
       action === '再有効化'
         ? 'MEMBER'
@@ -285,11 +288,7 @@ export function UserEditor({
     if (profile && !validText(display_name, 80))
       issues.display_name =
         '表示名を1〜80文字で入力してください。制御文字は使えません。';
-    if (
-      profile &&
-      !self &&
-      (!validText(email, 254) || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/u.test(email))
-    )
+    if (profile && !self && !email)
       issues.email = '有効なメールアドレスを254文字以内で入力してください。';
     if (issue) {
       const password = field(el, 'temporary');

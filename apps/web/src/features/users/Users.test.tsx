@@ -9,7 +9,7 @@ import {
 import { afterEach, expect, it, vi } from 'vitest';
 import { api } from '../../api/client';
 import { AuthPanel } from '../auth/AuthPanel';
-import { directory, type Detail } from './model';
+import { directory, type Detail, type Row } from './model';
 const id = '00000000-0000-4000-8000-000000000001';
 const other = '00000000-0000-4000-8000-000000000002';
 const path = directory + '/' + id;
@@ -30,7 +30,15 @@ const sample: Detail = {
   must_change_password: false,
 };
 const secret = 'Example only 123 ';
-const page = { total: 1, items: [sample], page: 1, page_size: 20 };
+// The list contract omits detail-only fields, including the edit token.
+const row: Row = {
+  id,
+  display_name: sample.display_name,
+  email: sample.email,
+  role: sample.role,
+  is_active: sample.is_active,
+};
+const page = { total: 1, items: [row], page: 1, page_size: 20 };
 const token = '00000000-0000-4000-8000-000000000004';
 const button = (name: string) =>
   screen.getByRole('button', { name }) as HTMLButtonElement;
@@ -46,11 +54,36 @@ function fill() {
   click('内容を確認');
   return pwd;
 }
+// Expectations use the documented wire names, independent of the editor mapper.
+const endpoint = '/api/v1/users';
+const target = endpoint + '/' + id;
+async function expectWrite(
+  requests: Request[],
+  method: 'POST' | 'PATCH',
+  url: string,
+  body: Record<string, unknown>,
+) {
+  expect(requests).toHaveLength(1);
+  const request = requests[0]!;
+  expect(request.method).toBe(method);
+  const actual = new URL(request.url);
+  expect(actual.pathname + actual.search + actual.hash).toBe(url);
+  expect(request.headers.get('content-type')).toBe('application/json');
+  expect(request.headers.get('x-csrf-token')).toBe('unit');
+  expect(await request.json()).toStrictEqual(body);
+}
 function setup(
   hash = path,
   detail = sample,
   write: (r: Request) => Response | Promise<Response> = () =>
-    Response.json({ code: 'EDIT_TOKEN_CONFLICT' }, { status: 409 }),
+    Response.json(
+      {
+        code: 'EDIT_TOKEN_CONFLICT',
+        message: 'mock conflict',
+        request_id: '00000000-0000-4000-8000-000000000009',
+      },
+      { status: 409 },
+    ),
   role = 'ADMIN',
   enabled = true,
   forced = false,
@@ -69,6 +102,7 @@ function setup(
     must_change_password: forced,
     expires_at: '2030-03-01T12:00:00Z',
   };
+  let currentDetail = detail;
   const calls: Request[] = [];
   const writes: Request[] = [];
   // jsdom lacks native dialog presentation; exercise confirmation logic only.
@@ -103,10 +137,25 @@ function setup(
       return write(req);
     }
     if (read) return read(req);
-    return Response.json(url.pathname.endsWith('/users') ? page : detail);
+    if (
+      url.pathname !== endpoint &&
+      (url.pathname !== endpoint + '/' + currentDetail.id || url.search)
+    )
+      return Response.json(
+        { code: 'NOT_FOUND', message: 'mock only', request_id: token },
+        { status: 404 },
+      );
+    return Response.json(url.pathname === endpoint ? page : currentDetail);
   });
   render(<AuthPanel userWrites={enabled ? api : undefined} />);
-  return { actor, calls, writes };
+  return {
+    actor,
+    calls,
+    writes,
+    replaceDetail: (next: Detail) => {
+      currentDetail = next;
+    },
+  };
 }
 afterEach(() => {
   cleanup();
@@ -159,7 +208,10 @@ it('条件を絞り込み、解除する。検索条件はページURL・履歴�
   click('検索');
   await waitFor(() => expect(calls).toHaveLength(2));
   const query = new URL(calls[1]!.url).searchParams;
-  expect(Object.fromEntries(query)).toMatchObject({
+  expect(calls[1]?.method).toBe('GET');
+  expect(new URL(calls[1]!.url).pathname).toBe(endpoint);
+  expect(Object.fromEntries(query)).toStrictEqual({
+    page_size: '20',
     role: 'MEMBER',
     is_active: 'true',
     q: 'unit',
@@ -197,13 +249,13 @@ it('本人は表示名だけ編集できる', async () => {
   click('内容を確認');
   click('基本情報の更新を確定');
   await waitFor(() => expect(writes).toHaveLength(1));
-  expect(await writes[0]!.json()).toEqual({
+  await expectWrite(writes, 'PATCH', endpoint + '/' + other, {
     display_name: '本人',
     edit_token: sample.edit_token,
   });
 });
 it('基本情報の正規化と編集競合後の再取得', async () => {
-  const { writes, calls } = setup(path + '/edit');
+  const { writes, calls, replaceDetail } = setup(path + '/edit');
   await screen.findByText('基本情報の更新');
   change('display_name', ' ');
   change('email', 'invalid');
@@ -211,37 +263,91 @@ it('基本情報の正規化と編集競合後の再取得', async () => {
   expect(screen.getAllByRole('alert')).toHaveLength(2);
   change('display_name', ' 別名 ');
   change('email', 'NEW@example.com');
+  const latest = {
+    ...sample,
+    display_name: '最新テスト用',
+    email: 'latest@example.com',
+    role: 'ADMIN' as const,
+    edit_token: token,
+  };
+  replaceDetail(latest);
   click('内容を確認');
   click('基本情報の更新を確定');
   await screen.findByRole('alert');
   // The conflict notice precedes completion of the separate, authenticated read.
   await screen.findByText('ユーザー詳細');
   expect(calls.map((r) => r.method)).toEqual(['GET', 'PATCH', 'GET']);
-  expect(await writes[0]!.json()).toEqual({
+  expect(calls.map((r) => new URL(r.url).pathname)).toEqual([
+    target,
+    target,
+    target,
+  ]);
+  await screen.findByText(latest.display_name);
+  expect(screen.queryByText(sample.display_name)).toBeNull();
+  await expectWrite(writes, 'PATCH', target, {
     display_name: '別名',
     email: 'new@example.com',
     edit_token: sample.edit_token,
   });
   expect(screen.queryByRole('dialog')).toBeNull();
+  expect(writes).toHaveLength(1);
+  click('基本情報を編集');
+  await screen.findByText('基本情報の更新');
+  expect(screen.getByDisplayValue(latest.email)).toBeTruthy();
+  expect(screen.getByDisplayValue(latest.display_name)).toBeTruthy();
+  change('display_name', '再選択');
+  click('内容を確認');
+  const dialog = screen.getByRole('dialog');
+  expect(dialog.textContent).toContain(latest.display_name + ' → 再選択');
+  expect(dialog.textContent).toContain(latest.email);
+  expect(dialog.textContent).toContain('管理者');
+  expect(dialog.textContent).not.toContain('new@example.com');
+  expect(writes).toHaveLength(1);
+  click('基本情報の更新を確定');
+  await waitFor(() => expect(writes).toHaveLength(2));
+  await expectWrite(writes.slice(1), 'PATCH', target, {
+    display_name: '再選択',
+    edit_token: token,
+  });
+  await screen.findByText('ユーザー詳細');
 });
 it('ロールだけを変更し、最新の対象を再取得する', async () => {
-  const { writes } = setup(path, sample, () =>
-    Response.json({ ...sample, role: 'ADMIN', edit_token: token }),
+  const saved = { ...sample, role: 'ADMIN' as const, edit_token: token };
+  const latest = {
+    ...saved,
+    display_name: '照会後の対象名',
+    edit_token: '00000000-0000-4000-8000-000000000005',
+  };
+  const { writes, calls, replaceDetail } = setup(path, sample, () =>
+    Response.json(saved),
   );
   await screen.findByText('ロール変更');
   click('ロール変更');
   click('内容を確認');
   expect(document.activeElement).toBe(button('取消'));
+  replaceDetail(latest);
   click('ロール変更を確定');
   await screen.findByText(/が完了しました/);
-  expect(await writes[0]!.json()).toEqual({
+  await screen.findByText(latest.display_name);
+  expect(screen.getByText(/管理者 ・ 有効/)).toBeTruthy();
+  expect(calls.map((r) => [r.method, new URL(r.url).pathname])).toEqual([
+    ['GET', target],
+    ['PATCH', target],
+    ['GET', target],
+  ]);
+  await expectWrite(writes, 'PATCH', target, {
     role: 'ADMIN',
     edit_token: sample.edit_token,
   });
 });
 it('登録時は入力検査後に仮資格を一度だけ送信し、詳細へ遷移', async () => {
-  const { writes } = setup(directory + '/new', sample, () =>
-    Response.json({ ...sample, must_change_password: true }, { status: 201 }),
+  const created = {
+    ...sample,
+    id: '00000000-0000-4000-8000-000000000008',
+    must_change_password: true,
+  };
+  const { writes, calls } = setup(directory + '/new', created, () =>
+    Response.json(created, { status: 201 }),
   );
   await screen.findByText('登録');
   change('display_name', sample.display_name);
@@ -250,14 +356,19 @@ it('登録時は入力検査後に仮資格を一度だけ送信し、詳細へ�
   change('repeat', 'other');
   click('内容を確認');
   expect(screen.queryByRole('dialog')).toBeNull();
+  expect(writes).toHaveLength(0);
   const input = fill();
   expect(screen.getByRole('dialog').textContent).not.toContain(secret);
   click('登録を確定');
   expect(input.value).toBe('');
   await screen.findByText('ユーザー詳細');
-  expect(location.hash).toBe(path);
+  expect(location.hash).toBe(directory + '/' + created.id);
+  expect(calls.map((r) => [r.method, new URL(r.url).pathname])).toEqual([
+    ['POST', endpoint],
+    ['GET', endpoint + '/' + created.id],
+  ]);
   expect(writes).toHaveLength(1);
-  expect(await writes[0]!.json()).toEqual({
+  await expectWrite(writes, 'POST', endpoint, {
     initial_password: secret,
     display_name: sample.display_name,
     email: sample.email,
@@ -282,6 +393,7 @@ it.each([true, false])(
       role: 'ADMIN',
       is_active: active,
       temporary_issue: 'last',
+      disable_blocks_reactivation: true,
     });
     const action = active ? 'パスワード再設定' : '再有効化';
     await screen.findByText(action);
@@ -289,6 +401,8 @@ it.each([true, false])(
     const el = fill();
     expect(screen.getByText(/最後の発行/)).toBeTruthy();
     expect(button(action + 'を確定').disabled).toBe(true);
+    expect(writes).toHaveLength(0);
+    expect(writes).toHaveLength(0);
     expect(screen.getByRole('dialog').textContent).toContain(
       active ? '管理者' : '一般利用者',
     );
@@ -297,12 +411,17 @@ it.each([true, false])(
     expect(el.value).toBe('');
     await screen.findByRole('alert');
     expect(writes[0]?.method).toBe(active ? 'POST' : 'PATCH');
-    expect(await writes[0]!.json()).toEqual({
-      edit_token: sample.edit_token,
-      temporary_password: secret,
-      confirm_last_temporary: true,
-      ...(active ? {} : { is_active: true }),
-    });
+    await expectWrite(
+      writes,
+      active ? 'POST' : 'PATCH',
+      active ? target + '/reset-password' : target,
+      {
+        edit_token: sample.edit_token,
+        temporary_password: secret,
+        confirm_last_temporary: true,
+        ...(active ? {} : { is_active: true }),
+      },
+    );
   },
 );
 it.each([true, false])(
@@ -328,11 +447,17 @@ it.each([true, false])(
     await screen.findByText('無効化');
     click('無効化');
     click('内容を確認');
+    const warning = screen.getByRole('dialog').textContent;
+    expect(warning).toContain('再有効化できません');
+    expect(warning).not.toContain('一般利用者として復帰');
+    expect(warning).not.toContain('新しい仮パスワードが必要');
+    expect(warning?.includes('終端に達します')).toBe(terminal);
+    expect(writes).toHaveLength(0);
     expect(button('無効化を確定').disabled).toBe(true);
     fireEvent.click(screen.getByRole('checkbox'));
     click('無効化を確定');
     await screen.findByRole('alert');
-    expect(await writes[0]!.json()).toEqual({
+    await expectWrite(writes, 'PATCH', target, {
       edit_token: sample.edit_token,
       is_active: false,
       ...(terminal ? { confirm_terminal: true } : {}),
@@ -400,7 +525,7 @@ it('範囲外では条件を維持し先頭に戻れる', async () => {
             ...page,
             total: 21,
             items: Array.from({ length: 20 }, (_, i) => ({
-              ...sample,
+              ...row,
               id: id.slice(0, -2) + String(i).padStart(2, '0'),
             })),
           }
@@ -483,7 +608,7 @@ it('通常の無効化で不要な確認フラグを付けない', async () => {
   click('内容を確認');
   click('無効化を確定');
   await screen.findByText(/返却してから/);
-  expect(await writes[0]!.json()).toEqual({
+  await expectWrite(writes, 'PATCH', target, {
     is_active: false,
     edit_token: sample.edit_token,
   });
@@ -629,4 +754,212 @@ it('発行上限を再送せず最新対象の保守案内へ移る', async () =
   await screen.findByText(/認証版の上限/);
   expect(writes).toHaveLength(1);
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+const international = 'Example+Demo@BÜCHER.example.com';
+const asciiEmail = 'example+demo@xn--bcher-kva.example.com';
+it('登録：国際化ドメインの確認・要求・201・詳細を同じASCII表記で照合', async () => {
+  const created = { ...sample, email: asciiEmail, must_change_password: true };
+  const { writes, calls } = setup(directory + '/new', created, () =>
+    Response.json(created, { status: 201 }),
+  );
+  await screen.findByText('登録');
+  change('display_name', sample.display_name);
+  change('email', international);
+  fill();
+  expect(screen.getByRole('dialog').textContent).toContain(asciiEmail);
+  expect(writes).toHaveLength(0);
+  click('登録を確定');
+  await screen.findByText('ユーザー詳細');
+  expect(screen.queryByText(/結果を確認できません/)).toBeNull();
+  expect(calls.map((c) => c.method)).toEqual(['POST', 'GET']);
+  await expectWrite(writes, 'POST', endpoint, {
+    display_name: sample.display_name,
+    email: asciiEmail,
+    role: 'MEMBER',
+    initial_password: secret,
+  });
+});
+it.each([asciiEmail, 'else@example.com', 'example+demo@other.example.com'])(
+  'メールのみ変更：APIの確定値と違う成功本文を拒否 %s',
+  async (reported) => {
+    const updated = { ...sample, email: reported, edit_token: token };
+    const { writes, replaceDetail, calls } = setup(path + '/edit', sample, () =>
+      Response.json(updated),
+    );
+    await screen.findByText('基本情報の更新');
+    change('email', ' ' + international + ' ');
+    click('内容を確認');
+    expect(screen.getByRole('dialog').textContent).toContain(
+      sample.email + ' → ' + asciiEmail,
+    );
+    replaceDetail(updated);
+    click('基本情報の更新を確定');
+    if (reported === asciiEmail) await screen.findByText(/が完了しました/);
+    else await screen.findByText(/結果を確認できません/);
+    await screen.findByText('ユーザー詳細');
+    expect(!!screen.queryByText(/が完了しました/)).toBe(
+      reported === asciiEmail,
+    );
+    expect(calls.map((c) => c.method)).toEqual(['GET', 'PATCH', 'GET']);
+    await expectWrite(writes, 'PATCH', target, {
+      edit_token: sample.edit_token,
+      email: asciiEmail,
+    });
+  },
+);
+it('正規化後に同一メールなら変更も全端末失効も案内しない', async () => {
+  const { writes } = setup(path + '/edit', { ...sample, email: asciiEmail });
+  await screen.findByText('基本情報の更新');
+  change('email', international);
+  click('内容を確認');
+  await screen.findByRole('alert');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(writes).toHaveLength(0);
+});
+it.each([
+  '架空@example.com',
+  'unit@bücher.example.com/other',
+  'unit@invalid.example.com:80',
+  'unit@bücher..example.com',
+  'unit@%65xample.com',
+  'unit@' + 'あ'.repeat(62) + '.example.com',
+])('変換できないアドレスは確認に進めない %s', async (email) => {
+  const { writes } = setup(path + '/edit');
+  await screen.findByText('基本情報の更新');
+  change('email', email);
+  click('内容を確認');
+  expect(screen.getByRole('alert').textContent).toContain('メールアドレス');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(writes).toHaveLength(0);
+});
+it('通常の無効化では一般利用者としての復帰条件だけを示し、取消で送信しない', async () => {
+  const { writes } = setup(path, { ...sample, role: 'ADMIN' });
+  await screen.findByText('無効化');
+  click('無効化');
+  click('内容を確認');
+  const warning = screen.getByRole('dialog').textContent;
+  expect(warning).toContain('一般利用者として復帰');
+  expect(warning).not.toContain('再有効化できません');
+  expect(warning).not.toContain('終端');
+  expect(button('無効化を確定').disabled).toBe(false);
+  click('取消');
+  expect(writes).toHaveLength(0);
+});
+it('競合後の最終発行確認は新しい状態で破棄し、再選択時に新しい対象名と版を使う', async () => {
+  const { replaceDetail, writes } = setup(path, {
+    ...sample,
+    temporary_issue: 'last',
+    disable_blocks_reactivation: true,
+  });
+  await screen.findByText('パスワード再設定');
+  click('パスワード再設定');
+  const pwd = fill();
+  fireEvent.click(screen.getByRole('checkbox'));
+  replaceDetail({
+    ...sample,
+    display_name: '再取得した利用者',
+    temporary_issue: 'last',
+    disable_blocks_reactivation: true,
+    edit_token: token,
+  });
+  click('パスワード再設定を確定');
+  await screen.findByText('再取得した利用者');
+  expect(pwd.value).toBe('');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(writes).toHaveLength(1);
+  click('パスワード再設定');
+  expect(
+    document.querySelector<HTMLInputElement>('[name=temporary]')!.value,
+  ).toBe('');
+  fill();
+  expect(screen.getByRole('dialog').textContent).toContain('再取得した利用者');
+  expect(screen.getByRole('dialog').textContent).not.toContain(
+    sample.display_name,
+  );
+  expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(
+    false,
+  );
+  expect(button('パスワード再設定を確定').disabled).toBe(true);
+  expect(writes).toHaveLength(1);
+  fireEvent.click(screen.getByRole('checkbox'));
+  click('パスワード再設定を確定');
+  await waitFor(() => expect(writes).toHaveLength(2));
+  await expectWrite(writes.slice(1), 'POST', target + '/reset-password', {
+    edit_token: token,
+    temporary_password: secret,
+    confirm_last_temporary: true,
+  });
+  await screen.findByText('ユーザー詳細');
+});
+
+it.each(['無効化', '再有効化', 'パスワード再設定'])(
+  '通常の%s：専用要求だけで確定し、対象を一度再取得',
+  async (action) => {
+    const disable = action === '無効化',
+      reset = action === 'パスワード再設定';
+    const before: Detail = {
+      ...sample,
+      is_active: action !== '再有効化',
+      role: action === '再有効化' ? 'ADMIN' : 'MEMBER',
+    };
+    const saved: Detail = {
+      ...sample,
+      is_active: !disable,
+      edit_token: token,
+      must_change_password: !disable,
+    };
+    const { writes, calls, replaceDetail } = setup(path, before, () =>
+      Response.json(saved, { status: 200 }),
+    );
+    await screen.findByText(action);
+    click(action);
+    if (disable) click('内容を確認');
+    else fill();
+    const dialog = screen.getByRole('dialog');
+    if (action === '再有効化') {
+      expect(dialog.textContent).toContain('管理者 → 一般利用者');
+      expect(button(action + 'を確定').disabled).toBe(true);
+      fireEvent.click(screen.getByRole('checkbox'));
+    } else expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(writes).toHaveLength(0);
+    replaceDetail(saved);
+    click(action + 'を確定');
+    await screen.findByText(action + 'が完了しました。');
+    await screen.findByText('ユーザー詳細');
+    const method = reset ? 'POST' : 'PATCH';
+    const route = reset ? target + '/reset-password' : target;
+    expect(calls.map((r) => [r.method, new URL(r.url).pathname])).toEqual([
+      ['GET', target],
+      [method, route],
+      ['GET', target],
+    ]);
+    await expectWrite(writes, method, route, {
+      edit_token: sample.edit_token,
+      ...(!disable ? { temporary_password: secret } : {}),
+      ...(!reset ? { is_active: !disable } : {}),
+    });
+  },
+);
+it('登録で異なるメールの201を受けても詳細へ遷移せず、正規化済みアドレスで照会を案内する', async () => {
+  const { calls, writes } = setup(directory + '/new', sample, () =>
+    Response.json({ ...sample, must_change_password: true }, { status: 201 }),
+  );
+  await screen.findByText('登録');
+  change('email', international);
+  change('display_name', sample.display_name);
+  fill();
+  click('登録を確定');
+  await screen.findByText(/結果を確認できません/);
+  expect(location.hash).toBe(directory + '/new');
+  expect(calls).toHaveLength(1);
+  click('登録先メールで検索');
+  await screen.findByRole('link', { name: sample.display_name });
+  expect(new URL(calls[1]!.url).searchParams.get('q')).toBe(asciiEmail);
+  await expectWrite(writes, 'POST', endpoint, {
+    display_name: sample.display_name,
+    email: asciiEmail,
+    role: 'MEMBER',
+    initial_password: secret,
+  });
 });
