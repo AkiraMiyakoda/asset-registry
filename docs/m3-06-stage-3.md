@@ -31,3 +31,9 @@ PostgreSQL統合、T5通常・最適化、Chromium、カバレッジ合算は延
 ## 2026-12-31　M3-08個別決裁の反映
 
 管理者は追加限定独立レビュー結果を確認し、M306-S3-V01を個別受容。限定87件の範囲は従前どおり。対象の実DB検証と必須CIは未完了で、失効・取消の技術確認と第3段階正式承認を保留する。 [台帳](m3-06-verification-deferred.md#管理者決裁)のM306-08〜11・M306-S3-V01はすべてAccepted（非運用の限定ポートフォリオのみ）。未確認事項は[総合判定資料](m3-08-completion-assessment.md)へ引き継ぐ。
+
+## 2026-12-31 追補　M3-07統合後の判断
+
+製品基準は main `c9b0ec29a82c6e1becdfb1c72678838076d72007`。この追補より前の判断は各時点の記録として維持する。
+
+[M3-06決裁](https://github.com/AkiraMiyakoda/asset-registry/pull/38#issuecomment-8248985902)（2f2d13a610da0c978e3ffcdc84e8832daa6ea0a0）で第3段階も非運用限定で正式完了。後続の[API合算728件と通常CI](development-log-2026-12-31.md)は当時の限定試験とは別集計。M306-S3-V01はAcceptedを維持し、本人変更時の最終期限・全端末失効・取消の一連の成立は[追加確認事項](m3-08-verification-plan.md)に残す。

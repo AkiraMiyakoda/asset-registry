@@ -31,3 +31,18 @@
 ## 2026-12-31　M3-08個別決裁の反映
 
 管理者が個別再評価とM306-S3-V01の追加限定独立レビュー結果を確認。[5件の理由と導入前条件](m3-08-deferred-assessment.md#個別受容の理由と導入前条件)を記録。以前の延期表記は各工程当時の判断。M3-06〜08の正式完了、M4正式移行とも保留。今回の追加試験なし。 [台帳](m3-06-verification-deferred.md#管理者決裁)のM306-08〜11・M306-S3-V01はすべてAccepted（非運用の限定ポートフォリオのみ）。未確認事項は[総合判定資料](m3-08-completion-assessment.md)へ引き継ぐ。
+
+## 2026-12-31 追補　M3-07統合後の判断
+
+製品基準は main `c9b0ec29a82c6e1becdfb1c72678838076d72007`。この追補より前の判断は各時点の記録として維持する。
+
+### M3-06・07の正式完了まで
+
+[初回失敗と原因調査](m3-06-ci-52926558912.md)では [52926558912](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52926558912) が5/7、API行78.13%。契約試験の旧19操作期待と現行24操作の差、セッション再照会SQLと試験側の分類の差を確認した。統合の全失敗を同一原因とは断定しない。e0082e02034ab3bdc2ef5c3685257939e11fb013 と e3e780cd15fc780c94b417291d020080667bfa93 で契約期待値と試験基盤を修正し、限定独立静的レビューに合格。公開審査の拒否後、管理者がこの2件を明示承認し、再評価を経て公開した。M306-CI-R01-01・02はLow・Accepted、改善未実施。
+
+|工程・決裁|提出HEAD → main|マージ前 → 後の通常CI|各回の成功数と行カバレッジ|
+|---|---|---|---|
+|[PR #38](https://github.com/AkiraMiyakoda/asset-registry/pull/38)・[M3-06決裁](https://github.com/AkiraMiyakoda/asset-registry/pull/38#issuecomment-8248985902)|e3e780cd15fc780c94b417291d020080667bfa93 → 2f2d13a610da0c978e3ffcdc84e8832daa6ea0a0|[52930008792](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52930008792) → [52931277404](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52931277404)|887件（728＋124＋35）、API 93.85%、Web 92.91%|
+|[PR #39](https://github.com/AkiraMiyakoda/asset-registry/pull/39)・[M3-07決裁](https://github.com/AkiraMiyakoda/asset-registry/pull/39#issuecomment-8250237949)|07cdc84036c364c70eccd56436ebacd42fb199f9 → c9b0ec29a82c6e1becdfb1c72678838076d72007|[52934604345](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52934604345) → [52936089390](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52936089390)|1,004件（728＋241＋35）、API 93.85%、Web 94.63%|
+
+全4回それぞれ必須7/7、失敗・エラー・スキップ各0、公開4/4の対象SHA・SHA-256・ZIP・明細照合済み。M3-06（第2〜4段階含む）は[Issue #37完了](https://github.com/AkiraMiyakoda/asset-registry/issues/37#issuecomment-8248986278)。M3-07は [52932926381](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52932926381) の後に提出枝へmainを取り込み、同じツリーで再確認した。両工程の正式完了は非運用ポートフォリオ限定。これらは承認済みの履歴で、今回の資料版での再測定はない。

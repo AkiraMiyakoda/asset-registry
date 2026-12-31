@@ -20,3 +20,9 @@
 ## 2026-12-31　M3-08個別決裁の反映
 
 中断後の管理者判断。M306-08〜11は各Medium・必須の履歴を維持。第2回の独立実測の不足と中断を維持し、S3の追加限定レビューから4件の技術判定を推定しない。 [台帳](m3-06-verification-deferred.md#管理者決裁)のM306-08〜11・M306-S3-V01はすべてAccepted（非運用の限定ポートフォリオのみ）。未確認事項は[総合判定資料](m3-08-completion-assessment.md)へ引き継ぐ。
+
+## 2026-12-31 追補　M3-07統合後の判断
+
+製品基準は main `c9b0ec29a82c6e1becdfb1c72678838076d72007`。この追補より前の判断は各時点の記録として維持する。
+
+[M3-06決裁](https://github.com/AkiraMiyakoda/asset-registry/pull/38#issuecomment-8248985902)（2f2d13a610da0c978e3ffcdc84e8832daa6ea0a0）により第2段階を含むM3-06は非運用限定で正式完了。中断した第2回レビューは再開・完遂していない。後続の[通常CI](development-log-2026-12-31.md)は移行・回収の独立実測を補完し切らない。[4件の判定](m3-08-deferred-assessment.md)はAcceptedのまま。
