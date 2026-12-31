@@ -105,3 +105,7 @@ M1-05 の認証基盤は [Issue #5](https://github.com/AkiraMiyakoda/asset-regis
 M3-06（第2〜4段階を含む、2f2d13a610da0c978e3ffcdc84e8832daa6ea0a0）とM3-07（両段階、c9b0ec29a82c6e1becdfb1c72678838076d72007）を非運用ポートフォリオに限り正式完了とした。[M3-06決裁](https://github.com/AkiraMiyakoda/asset-registry/pull/38#issuecomment-8248985902)、[M3-07決裁](https://github.com/AkiraMiyakoda/asset-registry/pull/39#issuecomment-8250237949)、[版別実績](development-log-2026-12-31.md)を参照。上記の保留・条件付き着手は当時の経緯として残す。受容5件は[個別票](m3-08-deferred-assessment.md)で追跡する。
 
 [M3-08の判定案](m3-08-completion-assessment.md)と[行別対応](m3-08-verification-plan.md)は審議資料。M3-08、M3-2、M3全体の正式完了は未決。main収録はADR23件、別枝で正式採択したADR-0024を含め計24件。M4-1は設計準備完了、製品実装保留。M4-2・M4-3は未着手。
+
+### 2026-12-31 M3非運用ポートフォリオの限定完成
+
+[全2回の独立静的レビュー終了](m3-08-verification-plan.md#独立静的レビュー終了記録)後、管理者は[合意済み10項目](m3-08-completion-assessment.md#現在の判定)を限定完成と決裁した。M3-06・07の非運用限定正式完了を維持し、M3-08・M3-2・M3全体の正式完了は保留する。管理業務の結合、工程間の同時操作、クライアント間の整合は評価対象外で追加Acceptedなし。実運用開始は非承認。後続工程の着手条件は変更しない。
