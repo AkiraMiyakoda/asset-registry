@@ -56,6 +56,21 @@ class Transaction:
         return [s for s in self.statements if not s.cancelled and s.kind != "lock"]
 
 
+# Independent expectation for AuthService._find_session. Never allow arithmetic
+# generally or retain bind values in the transaction ledger.
+_SESSION_READ = (
+    "SELECT u.id, u.email, u.display_name, u.role, u.is_active, u.auth_version, u.password_hash, "
+    "u.edit_token, u.must_change_password, u.temporary_expires_at, "
+    "s.id AS session_id, s.expires_at "
+    "FROM asset_registry.sessions s JOIN asset_registry.users u ON u.id=s.user_id "
+    "WHERE s.token_digest=%(digest)s AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp() "
+    "AND u.is_active AND u.auth_version=s.auth_version "
+    "AND u.auth_version BETWEEN 1 AND %(maximum)s - CASE WHEN u.must_change_password THEN 2 ELSE 1 END "
+    "AND u.must_change_password=(u.temporary_expires_at IS NOT NULL) "
+    "AND (NOT u.must_change_password OR u.temporary_expires_at>clock_timestamp())"
+)
+
+
 def permitted_read(sql):
     # Only the current fixed query families. No user-supplied SQL.
     lowered = sql.lower()
@@ -110,6 +125,17 @@ def classify(sql, params, many):
         }
     }
     if compact.upper().startswith("SELECT "):
+        if "u.must_change_password" in compact.lower():
+            if (
+                compact == _SESSION_READ
+                and params.keys() == {"digest", "maximum"}
+                and isinstance(params["digest"], bytes)
+                and len(params["digest"]) == 32
+                and type(params["maximum"]) is int
+                and params["maximum"] == 2**63 - 1
+            ):
+                return None
+            return Statement("unknown", {})
         if not permitted_read(compact):
             return Statement("unknown", {})
         if re.search(r"\bfor (?:no key update|share|key share)\b", compact, re.I):
