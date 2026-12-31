@@ -614,3 +614,55 @@ dd,
 .movement .bar + p {
   margin-top: 1rem;
 }
+
+.directory,
+.directory .bar > *,
+.directory .actions > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.user-list {
+  display: grid;
+  gap: 10px;
+  padding: 0;
+  list-style: none;
+}
+.user-list a {
+  font-weight: 700;
+}
+.directory fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.directory .actions {
+  margin-top: 18px;
+}
+.directory dialog {
+  width: min(32rem, 94vw);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 24px;
+  overflow-wrap: anywhere;
+}
+.directory dialog::backdrop {
+  background: rgb(16 45 64 / 50%);
+}
+.directory dialog input[type='checkbox'] {
+  width: auto;
+  min-height: auto;
+  margin-right: 8px;
+  accent-color: var(--accent);
+}
+@media (max-width: 620px) {
+  .directory .formgrid,
+  .directory .filters,
+  .directory dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .directory dialog {
+    padding: 16px;
+  }
+}

@@ -22,11 +22,28 @@ import {
   dashboard,
 } from '../assets/model';
 import { Assets } from '../assets/Assets';
+import { Users } from '../users/Users';
+import {
+  management,
+  directory,
+  initial,
+  type Query,
+  type Writer,
+} from '../users/model';
 type State = 'checking' | 'signed-out' | 'signed-in' | 'unavailable';
 const account = '#/account';
 
 function sessionRoute(view: Snapshot) {
   const identity = view.identity;
+  if (identity.must_change_password === false && management(location.hash)) {
+    const epoch = identity.session_epoch;
+    const hash =
+      history.state?.session_epoch && history.state.session_epoch !== epoch
+        ? directory
+        : location.hash.split('?')[0]!;
+    history.replaceState({ session_epoch: epoch }, '', hash);
+    return hash;
+  }
   if (identity.must_change_password === false)
     return confirmedRoute(identity.session_epoch);
   // A change-only session cannot resume a bookmarked business route.
@@ -41,7 +58,8 @@ function retryTime(value: string | null): string | undefined {
   return new Date(Date.now() + seconds * 1000).toLocaleTimeString('ja-JP');
 }
 
-export function AuthPanel() {
+export function AuthPanel({ userWrites }: { userWrites?: Writer } = {}) {
+  const [query, setQuery] = useState<Query>(initial);
   const [state, setState] = useState<State>('checking');
   const [session, setIdentity] = useState<Snapshot>();
   const [message, setMessage] = useState('');
@@ -63,7 +81,8 @@ export function AuthPanel() {
   const lifetime = useRef<AbortController | undefined>(undefined);
   const protectedUI = useRef<HTMLDivElement>(null);
   const generation = useRef(0);
-  const show = useCallback((view?: Snapshot) => {
+  const show = useCallback((view?: Snapshot, keepQuery = false) => {
+    if (!keepQuery) setQuery(initial);
     credentials.current?.reset();
     current.current = view;
     lifetime.current?.abort();
@@ -143,10 +162,11 @@ export function AuthPanel() {
 
   const refresh = useCallback(
     (preserve = false, rejected?: Snapshot) => {
-      const prior = preserve ? current.current : undefined;
+      const previous = current.current;
+      const prior = preserve ? previous : undefined;
       if (protectedUI.current) protectedUI.current.hidden = true;
       if (!prior) {
-        show();
+        show(undefined, !!previous && !rejected);
         setState('checking');
       }
       setMessage('');
@@ -164,7 +184,8 @@ export function AuthPanel() {
           history.state?.session_epoch === prior.identity.session_epoch
         ) {
           if (protectedUI.current) protectedUI.current.hidden = false;
-        } else show(view);
+        } else
+          show(view, !!previous && !rejected && sameSession(previous, view));
       });
     },
     [run, show],
@@ -496,6 +517,14 @@ export function AuthPanel() {
               >
                 貸出履歴
               </a>
+              {identity.user.role === 'ADMIN' && (
+                <a
+                  href={directory}
+                  aria-current={management(route.hash) ? 'page' : undefined}
+                >
+                  ユーザー管理
+                </a>
+              )}
               <a
                 href={account}
                 aria-current={route.hash === account ? 'page' : undefined}
@@ -595,6 +624,13 @@ export function AuthPanel() {
               </form>
               {restricted && logout}
             </div>
+          ) : management(route.hash) ? (
+            <Users
+              access={{ ...route, view: session, navigate, refresh, signedOut }}
+              query={query}
+              setQuery={setQuery}
+              writes={userWrites}
+            />
           ) : (
             <Assets
               access={{ ...route, view: session, navigate, refresh, signedOut }}

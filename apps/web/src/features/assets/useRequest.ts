@@ -38,7 +38,7 @@ export function errorText({ status, code }: Failure) {
 }
 
 // Serialize confirmation and dispatch with authentication changes, not the network wait.
-export function useRequest(access: Access) {
+export function useRequest(access: Access, management = false) {
   const active = useRef<AbortController | undefined>(undefined);
   const { hash, view, signal: lifetime, refresh, signedOut } = access;
   useEffect(
@@ -101,10 +101,11 @@ export function useRequest(access: Access) {
         if (
           response.status === 401 ||
           (response.status === 403 &&
-            error?.code === 'PASSWORD_CHANGE_REQUIRED')
+            (management || error?.code === 'PASSWORD_CHANGE_REQUIRED'))
         ) {
           discardSearch();
-          refresh(false, view);
+          if (management && response.status === 401) signedOut();
+          else refresh(false, view);
           return;
         }
         if (response.ok && data) success(data, response);
@@ -129,6 +130,6 @@ export function useRequest(access: Access) {
         if (active.current === controller) active.current = undefined;
       }
     },
-    [hash, lifetime, view, refresh, signedOut],
+    [hash, lifetime, view, refresh, signedOut, management],
   );
 }
