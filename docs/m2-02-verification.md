@@ -1,12 +1,12 @@
 # M2-02 資産 API と業務監査の自己検証
 
-2026-12-28 ｜ [Issue #17](https://github.com/AkiraMiyakoda/asset-registry/issues/17) ｜ 基準 `fb6d12d29b36f24fb2976b91734bd00c7e11ad0e` ｜ [人間による最終承認](#人間による最終承認)済み
+2026-12-28 ｜ [Issue #17](https://github.com/krmykd/asset-registry/issues/17) ｜ 基準 `fb6d12d29b36f24fb2976b91734bd00c7e11ad0e` ｜ [人間による最終承認](#人間による最終承認)済み
 
 [仕様 v0.1.0](specification.md)、[承認設計](m2-01-design.md)、[ADR-0015](adr/0015-asset-model.md)・[0016](adr/0016-asset-api-audit.md)、[試験計画](test-strategy.md#m2-資産管理の検証計画) に従った。Codex が実装と自己検証を担当。当初の承認範囲は実装、検証、ドラフト PR 作成まで。
 
 ## 初回実装時の記録と再確認
 
-以下の初回値は `c5b3b46` の開発時の実測記録。API 行は初回合格時91.83%（966/1052）、同コミットの最終再計測と [CI](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52169041974) は92.97%（978/1052）。差の原因は確定していない。初回の競合試験では待機者とブロッカーの組を強制できず、所有確認は親子で別々に確定していた。下記の待機・回収の記述にはこの制約がある。[第1回レビュー後の修正と再検証](m2-02-review-01-response.md) を参照。
+以下の初回値は `c5b3b46` の開発時の実測記録。API 行は初回合格時91.83%（966/1052）、同コミットの最終再計測と [CI](https://github.com/krmykd/asset-registry/actions/runs/52169041974) は92.97%（978/1052）。差の原因は確定していない。初回の競合試験では待機者とブロッカーの組を強制できず、所有確認は親子で別々に確定していた。下記の待機・回収の記述にはこの制約がある。[第1回レビュー後の修正と再検証](m2-02-review-01-response.md) を参照。
 
 ## 要求と実測
 
@@ -43,8 +43,8 @@ Linux x86_64、固定 Python 3.14.11・uv 0.13.9、Node.js 24.24.0・npm 11.21.3
 
 ## 人間による最終承認
 
-2026-12-28、プロジェクト管理者は [PR #18](https://github.com/AkiraMiyakoda/asset-registry/pull/18) の実装 `c5c50eecfd2151479eca860ca0559615151cdb37` について、[第1回の指摘と第2回の独立検証結果](reviews/m2-02-summary.md)を確認した。M202-01〜04 の全件 Resolved と総合判定を承認し、追加修正・第3回独立レビューは不要と判断した。M2-02 の完了と、承認記録・関連文書の更新後に必須 CI を通した上での main へのマージを承認した。
+2026-12-28、プロジェクト管理者は [PR #18](https://github.com/krmykd/asset-registry/pull/18) の実装 `c5c50eecfd2151479eca860ca0559615151cdb37` について、[第1回の指摘と第2回の独立検証結果](reviews/m2-02-summary.md)を確認した。M202-01〜04 の全件 Resolved と総合判定を承認し、追加修正・第3回独立レビューは不要と判断した。M2-02 の完了と、承認記録・関連文書の更新後に必須 CI を通した上での main へのマージを承認した。
 
-承認対象の自動テストは重複を除き286件成功。API 行92.99%（981/1,055）、Web 行96.31%（157/163）。[必須 CI 7件](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52171561053)はすべて成功した。
+承認対象の自動テストは重複を除き286件成功。API 行92.99%（981/1,055）、Web 行96.31%（157/163）。[必須 CI 7件](https://github.com/krmykd/asset-registry/actions/runs/52171561053)はすべて成功した。
 
 管理者は上記の[境界と引継ぎ](#境界と引継ぎ)および第2回レビューで報告された残存リスク・未検証事項を受容した。M106-05 と M107-01 の判断を維持する。M2-03 の資産画面は別途着手指示を待ち、ダッシュボードは M2-04 で扱う。

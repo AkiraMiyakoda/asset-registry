@@ -1,6 +1,6 @@
 # M3-06 第2段階 第1回限定独立レビュー指摘対応
 
-[第2段階の検証](m3-06-stage-2.md)・[試験戦略](test-strategy.md)・[Issue #37](https://github.com/AkiraMiyakoda/asset-registry/issues/37)・[Draft PR #38](https://github.com/AkiraMiyakoda/asset-registry/pull/38)。対象は第1回レビュー時の `597fa95b4f374a17775ced4053c9e29d59d45501`。管理者が4件とも必須修正として採用した。M302-03・04とM306-01〜07はResolvedを維持する。今回の4件の最終判定は第2回限定独立レビューに委ねる。
+[第2段階の検証](m3-06-stage-2.md)・[試験戦略](test-strategy.md)・[Issue #37](https://github.com/krmykd/asset-registry/issues/37)・[Draft PR #38](https://github.com/krmykd/asset-registry/pull/38)。対象は第1回レビュー時の `597fa95b4f374a17775ced4053c9e29d59d45501`。管理者が4件とも必須修正として採用した。M302-03・04とM306-01〜07はResolvedを維持する。今回の4件の最終判定は第2回限定独立レビューに委ねる。
 
 ## M306-08 移行の前提
 

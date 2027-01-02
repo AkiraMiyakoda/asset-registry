@@ -1,6 +1,6 @@
 # M3-06 第1段階 限定独立レビュー公開概要
 
-[Issue #37](https://github.com/AkiraMiyakoda/asset-registry/issues/37) ・ [PR #38](https://github.com/AkiraMiyakoda/asset-registry/pull/38) ・ [管理者承認](../m3-06-stage-1.md#第1段階の管理者承認)
+[Issue #37](https://github.com/krmykd/asset-registry/issues/37) ・ [PR #38](https://github.com/krmykd/asset-registry/pull/38) ・ [管理者承認](../m3-06-stage-1.md#第1段階の管理者承認)
 
 3回とも継続セッション内の隔離環境で実施し、先行工程の会話を参照できた。完全な盲検ではない。ここでは管理者が確認した判断と公開可能な修正内容を要約する。
 

@@ -57,7 +57,7 @@
 
 ## 統合準備時点の契約照合
 
-2026-12-31、[PR #40統合後の固定版](https://github.com/AkiraMiyakoda/asset-registry/tree/9976608bdb9b9ba248b4aeba605f8c4448138844)を静的に照合した。上記改訂5の採択基準と将来の変更範囲を維持する。現行仕様書のblobは採択時と同じ。現行OpenAPIのblobは `536d667f7175e47e89b4cc8be18d21ed6b8417ae`、[生成型](../../../apps/web/src/api/generated/schema.d.ts)は `c77a27421d50298024091135ad5932efc80e9e48`。版番号だけで両時点を識別しない。
+2026-12-31、[PR #40統合後の固定版](https://github.com/krmykd/asset-registry/tree/9976608bdb9b9ba248b4aeba605f8c4448138844)を静的に照合した。上記改訂5の採択基準と将来の変更範囲を維持する。現行仕様書のblobは採択時と同じ。現行OpenAPIのblobは `536d667f7175e47e89b4cc8be18d21ed6b8417ae`、[生成型](../../../apps/web/src/api/generated/schema.d.ts)は `c77a27421d50298024091135ad5932efc80e9e48`。版番号だけで両時点を識別しない。
 
 |照合点|現行契約と将来設計の境界|
 |---|---|

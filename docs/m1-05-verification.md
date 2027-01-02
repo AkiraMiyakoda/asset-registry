@@ -1,6 +1,6 @@
 # M1-05 実装と検証
 
-- 基準 `c8ba27c`、[Issue #5](https://github.com/AkiraMiyakoda/asset-registry/issues/5)。
+- 基準 `c8ba27c`、[Issue #5](https://github.com/krmykd/asset-registry/issues/5)。
 - 対象 FR-001、FR-002、FR-015、NFR-001〜003・007〜009・011。2026-12-24に計画と追加条件を管理者が承認した。
 - [ADR-0012](adr/0012-internal-uuid.md)・[ADR-0013](adr/0013-auth-operation.md)。新規の認証APIとCookie、DB権限、運用CLIおよびブラウザの認証フローを対象とする。業務APIとリソース単位の認可は後続。
 
@@ -41,7 +41,7 @@
 
 ## 人間による最終承認
 
-2026-12-24、プロジェクト管理者が [第4回独立レビュー](reviews/m1-05-review-04.md) を確認し、`a1a56bbbc2e4dda1d07edd8bfa3bac8f937019dc` の M1-05「ユーザーモデル・認証基盤」の完了と [PR #6](https://github.com/AkiraMiyakoda/asset-registry/pull/6) のマージを承認した。[Issue #5](https://github.com/AkiraMiyakoda/asset-registry/issues/5) の M105-01〜16 は全16件 Resolved、第4回の新規指摘は全重大度で0件。[承認対象の CI](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/51439774733) は必須7件成功。追加修正・第5回独立レビューは不要と判断した。文書追加後の最終先端の CI とマージ結果は PR で追跡する。
+2026-12-24、プロジェクト管理者が [第4回独立レビュー](reviews/m1-05-review-04.md) を確認し、`a1a56bbbc2e4dda1d07edd8bfa3bac8f937019dc` の M1-05「ユーザーモデル・認証基盤」の完了と [PR #6](https://github.com/krmykd/asset-registry/pull/6) のマージを承認した。[Issue #5](https://github.com/krmykd/asset-registry/issues/5) の M105-01〜16 は全16件 Resolved、第4回の新規指摘は全重大度で0件。[承認対象の CI](https://github.com/krmykd/asset-registry/actions/runs/51439774733) は必須7件成功。追加修正・第5回独立レビューは不要と判断した。文書追加後の最終先端の CI とマージ結果は PR で追跡する。
 
 | 独立レビュー原文 | 対象 | 指摘と対応 |
 | --- | --- | --- |

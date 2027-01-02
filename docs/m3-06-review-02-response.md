@@ -1,6 +1,6 @@
 # M3-06 第1段階 第2回限定独立レビュー指摘対応
 
-[Issue #37](https://github.com/AkiraMiyakoda/asset-registry/issues/37) ・ [Draft PR #38](https://github.com/AkiraMiyakoda/asset-registry/pull/38) ・ [初回指摘対応](m3-06-review-01-response.md)
+[Issue #37](https://github.com/krmykd/asset-registry/issues/37) ・ [Draft PR #38](https://github.com/krmykd/asset-registry/pull/38) ・ [初回指摘対応](m3-06-review-01-response.md)
 
 基準main `4f35aa16141aea4f5edb146c2e776599a5914cae`、初回 `7d23db573122ab1e20da86950aacca2f29394d04`、第2回 `861b5cfecd24f96ea10cb99c59badb6a6226061b`。管理者はM306-04〜07を全件必須と判断。M302-04はResolved、M302-03・M306-01〜03は未解消。今回は試験とその記録のみ。第3回限定独立レビューでM302-03とM306-01〜07を判定する。
 
@@ -50,7 +50,7 @@ M306-01の呼出し順検査だけでは、方言経路の結果を欠いたま�
 
 追加は上記33件と、経路片側消失2件・要求・連番・接続・結果タグの変更4件で計39件。従来の固定SQL例の5件も継承した。専用Composeは scripts/test-db.sh integration に PYTEST_ADDOPTS の選択条件 `-k 'test_store_guard or test_e2e_guard or test_joint_cleanup or test_transactions or test_evidence or test_receipts'` を指定。通常と PYTHONOPTIMIZE=1 は同一条件を繰り返す。ローカルの一時診断は失敗種別とフレーム名・位置に限定した。製品側に診断機能を追加しない。静的検査はRuff・format・mypy 63ファイル、正式契約・生成型、npm・Python依存監査（68記録、除外0）、Web整形・Lint・型・ビルドを通過。API単体205件成功・警告1、Web単体121件成功。
 
-品質の照合先は[ドラフトPR #38](https://github.com/AkiraMiyakoda/asset-registry/pull/38)。承認済みのM302-04の観測解除を継承。T5と試行再実行は通常件数に再加算しない。現行6表の限定検証であり、移行・製品工程への管理者判断を別途要する。
+品質の照合先は[ドラフトPR #38](https://github.com/krmykd/asset-registry/pull/38)。承認済みのM302-04の観測解除を継承。T5と試行再実行は通常件数に再加算しない。現行6表の限定検証であり、移行・製品工程への管理者判断を別途要する。
 
 最終版の専用PostgreSQLでT5通常186件（76.78秒）、最適化186件（77.15秒）が全件成功。両モードとも失敗・エラー・スキップ0。版境界、貸出、既存TX・OBSを含む通常回帰と公開成果物の最終測定値は、コミットSHAを確定した上で同じPRに追記する。
 

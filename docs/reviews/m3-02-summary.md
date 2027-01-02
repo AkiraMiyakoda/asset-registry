@@ -1,6 +1,6 @@
 # M3-02 貸出DB・業務API・監査の独立レビュー概要
 
-[Issue #29](https://github.com/AkiraMiyakoda/asset-registry/issues/29)・[PR #30](https://github.com/AkiraMiyakoda/asset-registry/pull/30) ｜ [最終承認と品質実績](../m3-02-verification.md#人間による最終承認)
+[Issue #29](https://github.com/krmykd/asset-registry/issues/29)・[PR #30](https://github.com/krmykd/asset-registry/pull/30) ｜ [最終承認と品質実績](../m3-02-verification.md#人間による最終承認)
 
 ## 第1回
 
@@ -15,7 +15,7 @@
 
 対象 `3d5215ee0bfaff51039b034361d3084d25359fcc`。[修正差分と追加試験](../m3-02-review-01-response.md)を確認し、第1回の再現条件2件も別途独立に検証した。通常Pythonと最適化実行で実DB保護試験が各68件成功。各実行の追加異常系44件で変更SQLは0件、6表の全行・全列が不変だった。回収途中で失敗した場合は発行済みの変更も全て取り消され、その後の正常再試行も成功した。
 
-通常回帰はAPI合算363件、Web単体79件、Chromium 22件の計464件成功。API行95.10%、Web行92.67%。[必須CI](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52706058085)は7/7成功。残存必須修正は0件。2026-12-30に管理者は両件の解消を承認し、以下の新規2件を受容した。第3回は不要と判断した。
+通常回帰はAPI合算363件、Web単体79件、Chromium 22件の計464件成功。API行95.10%、Web行92.67%。[必須CI](https://github.com/krmykd/asset-registry/actions/runs/52706058085)は7/7成功。残存必須修正は0件。2026-12-30に管理者は両件の解消を承認し、以下の新規2件を受容した。第3回は不要と判断した。
 
 ## 受容条件と再評価
 

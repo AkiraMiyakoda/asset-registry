@@ -1,6 +1,6 @@
 # M2-01 資産管理・検索・ダッシュボード設計
 
-[Issue #15](https://github.com/AkiraMiyakoda/asset-registry/issues/15) ｜ [仕様 v0.1.0](specification.md) ｜ [開発計画](development-plan.md) ｜ [検証計画](test-strategy.md#m2-資産管理の検証計画)
+[Issue #15](https://github.com/krmykd/asset-registry/issues/15) ｜ [仕様 v0.1.0](specification.md) ｜ [開発計画](development-plan.md) ｜ [検証計画](test-strategy.md#m2-資産管理の検証計画)
 
 基準は M1 完了時の `83d0287a2d4173f9fea2c2cef83c1cbea978d9b1`。2026-12-28 に管理者が D-M2-01〜12 と全状態での基本情報訂正、業務監査、書き込み再確認の方針を承認した。以下は将来の実装設計。[第1回指摘への対応](m2-01-review-01-response.md)と第2回独立設計レビューを経て、[M2-01 は完了承認済み](#人間による最終承認)。設計承認時の契約は認証・ヘルスチェックのみ。[現行 OpenAPI](openapi.json) と [M2-02 の実装・検証](m2-02-verification.md) は別途参照。
 
@@ -130,6 +130,6 @@ M3 の貸出者は MEMBER の詳細で他人の氏名・メールを取得も出
 
 ## 人間による最終承認
 
-2026-12-28、プロジェクト管理者は [PR #16](https://github.com/AkiraMiyakoda/asset-registry/pull/16) の [全2回の独立設計レビュー](reviews/m2-01-summary.md)を確認した。第2回対象 `efe08ff5f2c9afbcb708bd715edac79989d00f29` の[必須 CI は7件成功](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52165162778)。M201-01〜04 は全件 Resolved、新規指摘・必須修正は0件。管理者は [ADR-0015](adr/0015-asset-model.md)・[ADR-0016](adr/0016-asset-api-audit.md) を正式採択し、M2-01 の完了を承認した。第3回独立設計レビューは不要と判断した。
+2026-12-28、プロジェクト管理者は [PR #16](https://github.com/krmykd/asset-registry/pull/16) の [全2回の独立設計レビュー](reviews/m2-01-summary.md)を確認した。第2回対象 `efe08ff5f2c9afbcb708bd715edac79989d00f29` の[必須 CI は7件成功](https://github.com/krmykd/asset-registry/actions/runs/52165162778)。M201-01〜04 は全件 Resolved、新規指摘・必須修正は0件。管理者は [ADR-0015](adr/0015-asset-model.md)・[ADR-0016](adr/0016-asset-api-audit.md) を正式採択し、M2-01 の完了を承認した。第3回独立設計レビューは不要と判断した。
 
 承認は資産管理の設計に限定する。Resolved は設計上の解消であり、業務機能や認証 API の追加部分は未実装・動作未検証。M2 全体の受入は未完了。M2-02 の着手には別途指示を要する。

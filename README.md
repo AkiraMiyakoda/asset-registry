@@ -8,7 +8,7 @@ Asset Registry は、架空の小規模企業の備品を管理する Web アプ
 
 ## 開発状況と品質実績
 
-**2026年12月30日、管理者は[独立レビュー2回](docs/reviews/m3-04-summary.md)を経て[M3-04 と M3-1 の完了を承認](docs/m3-04-verification.md#人間による最終承認)しました。** [PR #32](https://github.com/AkiraMiyakoda/asset-registry/pull/32) で貸出・返却、メンテナンス開始・終了、除籍、権限別貸出履歴の画面を実装しました。
+**2026年12月30日、管理者は[独立レビュー2回](docs/reviews/m3-04-summary.md)を経て[M3-04 と M3-1 の完了を承認](docs/m3-04-verification.md#人間による最終承認)しました。** [PR #32](https://github.com/krmykd/asset-registry/pull/32) で貸出・返却、メンテナンス開始・終了、除籍、権限別貸出履歴の画面を実装しました。
 
 [M2](docs/reviews/m2-04-summary.md) までに認証、資産管理、検索、ダッシュボードの画面と API を実装しました。[M3-02](docs/reviews/m3-02-summary.md) の貸出 API と M3-03 の画面を含む通常回帰の実績を示します。
 
@@ -20,7 +20,7 @@ Asset Registry は、架空の小規模企業の備品を管理する Web アプ
 | **重複を除いた成功件数** | **543件** |
 | API 行カバレッジ | 95.10%（1,224/1,287行） |
 | Web 行カバレッジ | 92.91%（603/649行） |
-| [承認対象の必須 CI](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52764950535) | 7/7 成功 |
+| [承認対象の必須 CI](https://github.com/krmykd/asset-registry/actions/runs/52764950535) | 7/7 成功 |
 | 失敗 / エラー / スキップ | 0 / 0 / 0 |
 
 ## AI 駆動開発のプロセス
@@ -49,9 +49,9 @@ flowchart TD
 
 ### 資産編集と競合試験
 
-FR-006「資産詳細・編集」では、古い版に基づく更新を API で拒否する[設計](docs/m2-01-design.md)を採用しました。[Issue #17](https://github.com/AkiraMiyakoda/asset-registry/issues/17) に受入条件を、[PR #18](https://github.com/AkiraMiyakoda/asset-registry/pull/18) に実装、試験、修正、最終承認の経緯を記録しています。
+FR-006「資産詳細・編集」では、古い版に基づく更新を API で拒否する[設計](docs/m2-01-design.md)を採用しました。[Issue #17](https://github.com/krmykd/asset-registry/issues/17) に受入条件を、[PR #18](https://github.com/krmykd/asset-registry/pull/18) に実装、試験、修正、最終承認の経緯を記録しています。
 
-[修正前の試験](docs/m2-02-verification.md#初回実装時の記録と再確認)は [CI](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52169041974) に合格しましたが、[独立レビュー](docs/reviews/m2-02-summary.md)で、無関係な PostgreSQL 接続の待機でも判定条件を満たすことが分かりました。修正後は操作ごとに両接続のバックエンドプロセス ID を取得し、先行接続が後続接続を待機させていることを確認してから先行処理を再開します。
+[修正前の試験](docs/m2-02-verification.md#初回実装時の記録と再確認)は [CI](https://github.com/krmykd/asset-registry/actions/runs/52169041974) に合格しましたが、[独立レビュー](docs/reviews/m2-02-summary.md)で、無関係な PostgreSQL 接続の待機でも判定条件を満たすことが分かりました。修正後は操作ごとに両接続のバックエンドプロセス ID を取得し、先行接続が後続接続を待機させていることを確認してから先行処理を再開します。
 
 ### 設計とレビューでの判断
 
@@ -73,7 +73,7 @@ FR-006「資産詳細・編集」では、古い版に基づく更新を API で
 | 管理番号の二重登録と古い版による上書き | [正規化後の一意制約、行ロックと版照合](docs/adr/0015-asset-model.md)を併用 | [実 DB の待機を確認](docs/reviews/m2-02-summary.md)。登録は201と409、編集は200と409。資産は1件、版は2 |
 | 監査の書き込みに失敗して資産変更だけが残る | [資産変更と監査追加を同一トランザクションにまとめる](docs/adr/0016-asset-api-audit.md) | [監査処理で DB エラーを起こす試験](apps/api/tests/integration/test_assets.py)で503を確認。登録・編集とも資産と監査は変更前のまま |
 | 試験終了時、所有確認前に一部のデータが削除される | 専用の隔離 DB で[6表を保護](docs/m3-02-verification.md)し、所有確認後に単一取引で原子的に回収 | [M2の回収試験](docs/m2-02-review-01-response.md)で所有不一致時は削除0回。削除後の例外でも5表すべてが回収直前と一致。[M3-02の独立レビュー](docs/reviews/m3-02-summary.md)では用途別に UUID を管理し、操作・監査台帳を双方向に照合。実 PostgreSQL で通常・最適化 Python とも各68件成功。追加の所有不一致44件は各実行で変更 SQL 発行0件、6表不変 |
-| API と Web の型が別々に変わる | [OpenAPI を正本](docs/adr/0006-api-contract.md)とし、FastAPI の出力と TypeScript 生成型を[差分検査](scripts/check-contract.sh) | [M2-02 マージ後の API contract](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52173897691) で両方とも差分なし |
+| API と Web の型が別々に変わる | [OpenAPI を正本](docs/adr/0006-api-contract.md)とし、FastAPI の出力と TypeScript 生成型を[差分検査](scripts/check-contract.sh) | [M2-02 マージ後の API contract](https://github.com/krmykd/asset-registry/actions/runs/52173897691) で両方とも差分なし |
 | サーバーで確定後、ブラウザに成功応答が届かない | [結果不明と失敗確定を区別](docs/m3-03-verification.md#応答消失の保証範囲)し、自動再送を禁止。確認世代ごとに詳細と貸出履歴を再取得 | [独立試験](docs/reviews/m3-03-summary.md#第2回)で貸出・返却の上流 HTTP 200 確認後に配送を遮断。各 POST・成功監査は各1件、自動再送0回。旧応答は表示せず、履歴は返却済み。上流応答自体の消失、実ネットワーク障害全般、永続的障害復旧は保証外 |
 | 6遷移で各層の記録は一致するか | [独立検証](docs/reviews/m3-04-summary.md)の各シナリオで5資産を用意し、1資産だけを操作。2シナリオで6種類の遷移・7操作・9時点を検証し、両ロールで一覧90組を照合 | 状態・版・履歴・監査・ダッシュボードが一致。残り4資産と関連する貸出・監査は不変。待機17件で物理接続PIDと実ブロッカーを照合 |
 | 試験が時刻の一意性・単調増加を仮定 | 525件成功後のレビューで発見。製品・設計を維持し、操作台帳と要求ID・版で照合 | 合成時刻5条件で同時刻・逆転を含めて検証。他人の貸出日時・UUID順4条件で非開示を確認。監査・履歴・日時の不一致を検出。実時計の後退は未検証 |

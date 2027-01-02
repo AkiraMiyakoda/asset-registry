@@ -24,15 +24,15 @@
 
 ### M1-08 開発環境の再現性と M1 完了レビュー
 
-[Issue #13](https://github.com/AkiraMiyakoda/asset-registry/issues/13)・[検証記録](m1-08-verification.md)。M1-1 と M1-2 の横断確認を実施。2026-12-28 に管理者は既存 Linux 上の隔離 clone と GitHub Actions を併用する判定方法を承認し、新規 OS 未検証の制約を受容した。同日、第1回独立レビューを確認した管理者が [M1-08 と M1 全体の完了を承認](m1-08-verification.md#人間による最終承認)した。AC-02・11 の業務別受入は各機能の実装時、AC-13 の復元演習は M5 に引き継ぐ。
+[Issue #13](https://github.com/krmykd/asset-registry/issues/13)・[検証記録](m1-08-verification.md)。M1-1 と M1-2 の横断確認を実施。2026-12-28 に管理者は既存 Linux 上の隔離 clone と GitHub Actions を併用する判定方法を承認し、新規 OS 未検証の制約を受容した。同日、第1回独立レビューを確認した管理者が [M1-08 と M1 全体の完了を承認](m1-08-verification.md#人間による最終承認)した。AC-02・11 の業務別受入は各機能の実装時、AC-13 の復元演習は M5 に引き継ぐ。
 
 ### M1-2 の進捗
 
 | 作業 | 状態 | 記録・完了条件 |
 | --- | --- | --- |
 | M1-05 ユーザーモデル・認証基盤 | 完了（2026-12-24 人間承認） | [検証・全4回のレビューと最終承認](m1-05-verification.md#人間による最終承認)・[開発記録](development-log-2026-12-24.md)。FR-002 は未認証の拒否、本人の特定、現在の状態取得まで。業務 API の認可は M1-06、総合検証は M1-07 に引き継ぐ。 |
-| M1-06 ロールベースのアクセス制御 | 完了（2026-12-28 人間承認） | [Issue #8](https://github.com/AkiraMiyakoda/asset-registry/issues/8)・[ADR-0014](adr/0014-authorization.md)・[検証と最終承認](m1-06-verification.md#人間による最終承認)・[開発記録](development-log-2026-12-28.md)。業務別の受入は各機能で行う。 |
-| M1-07 認証・認可の統合検証と E2E | 完了（2026-12-28 人間承認） | [Issue #11](https://github.com/AkiraMiyakoda/asset-registry/issues/11)・[検証と最終承認](m1-07-verification.md#人間による最終承認)・[開発記録](development-log-2026-12-28.md)。M107-01 は Accepted（改善未実施）。業務別の受入は各機能で行う。 |
+| M1-06 ロールベースのアクセス制御 | 完了（2026-12-28 人間承認） | [Issue #8](https://github.com/krmykd/asset-registry/issues/8)・[ADR-0014](adr/0014-authorization.md)・[検証と最終承認](m1-06-verification.md#人間による最終承認)・[開発記録](development-log-2026-12-28.md)。業務別の受入は各機能で行う。 |
+| M1-07 認証・認可の統合検証と E2E | 完了（2026-12-28 人間承認） | [Issue #11](https://github.com/krmykd/asset-registry/issues/11)・[検証と最終承認](m1-07-verification.md#人間による最終承認)・[開発記録](development-log-2026-12-28.md)。M107-01 は Accepted（改善未実施）。業務別の受入は各機能で行う。 |
 
 ### M2 資産管理・検索・ダッシュボード
 
@@ -40,10 +40,10 @@
 
 | 工程 | 状態・依存 | 成果と判定 |
 | --- | --- | --- |
-| M2-01 設計 | [Issue #15](https://github.com/AkiraMiyakoda/asset-registry/issues/15)。完了（[2026-12-28 人間承認](m2-01-design.md#人間による最終承認)） | [要件対応・契約案](m2-01-design.md)、ADR-0015・0016、[検証計画](test-strategy.md#m2-資産管理の検証計画)。D-05 の資産部分を確定。CSV 詳細は M4 |
-| M2-02 DB・資産 API・監査 | [Issue #17](https://github.com/AkiraMiyakoda/asset-registry/issues/17)・[検証記録](m2-02-verification.md)。完了（[2026-12-28 人間承認](m2-02-verification.md#人間による最終承認)） | 移行、権限、競合、検索、訂正と監査の原子性、待機後・確定前の再認証、Identity の session_epoch、版・Unicode 境界、OpenAPI・生成型・モック、日英 README とホスト・Docker のログ抑止を確認 |
-| M2-03 資産画面 | [Issue #21](https://github.com/AkiraMiyakoda/asset-registry/issues/21)・[独立レビュー](reviews/m2-03-summary.md)。完了（[2026-12-28 人間承認](m2-03-verification.md#人間による最終承認)） | 両ロールで一覧・詳細、ADMIN の登録・編集、エラー・競合、版・共有入力境界、session_epoch による履歴復元、複数タブ・模擬 BFCache 復帰・本人切替時の遅着応答破棄を確認 |
-| M2-04 概況・総合検証 | [Issue #23](https://github.com/AkiraMiyakoda/asset-registry/issues/23)・[独立レビュー](reviews/m2-04-summary.md)。M2-1・M2-2 を含む M2 全体とともに完了（[2026-12-28 人間承認](m2-04-verification.md#人間による最終承認)） | 集計 API・画面と一覧を照合し、後続への引継ぎを含め M2 全体をレビュー |
+| M2-01 設計 | [Issue #15](https://github.com/krmykd/asset-registry/issues/15)。完了（[2026-12-28 人間承認](m2-01-design.md#人間による最終承認)） | [要件対応・契約案](m2-01-design.md)、ADR-0015・0016、[検証計画](test-strategy.md#m2-資産管理の検証計画)。D-05 の資産部分を確定。CSV 詳細は M4 |
+| M2-02 DB・資産 API・監査 | [Issue #17](https://github.com/krmykd/asset-registry/issues/17)・[検証記録](m2-02-verification.md)。完了（[2026-12-28 人間承認](m2-02-verification.md#人間による最終承認)） | 移行、権限、競合、検索、訂正と監査の原子性、待機後・確定前の再認証、Identity の session_epoch、版・Unicode 境界、OpenAPI・生成型・モック、日英 README とホスト・Docker のログ抑止を確認 |
+| M2-03 資産画面 | [Issue #21](https://github.com/krmykd/asset-registry/issues/21)・[独立レビュー](reviews/m2-03-summary.md)。完了（[2026-12-28 人間承認](m2-03-verification.md#人間による最終承認)） | 両ロールで一覧・詳細、ADMIN の登録・編集、エラー・競合、版・共有入力境界、session_epoch による履歴復元、複数タブ・模擬 BFCache 復帰・本人切替時の遅着応答破棄を確認 |
+| M2-04 概況・総合検証 | [Issue #23](https://github.com/krmykd/asset-registry/issues/23)・[独立レビュー](reviews/m2-04-summary.md)。M2-1・M2-2 を含む M2 全体とともに完了（[2026-12-28 人間承認](m2-04-verification.md#人間による最終承認)） | 集計 API・画面と一覧を照合し、後続への引継ぎを含め M2 全体をレビュー |
 
 ### 登録候補一覧
 
@@ -77,7 +77,7 @@
 | 既知の判断事項 | D-01（名称・所有先）、D-02（ライセンス）、D-03（技術構成）、D-04（認証・初期管理者・監査）、D-05（データモデル・CSV）、D-06（デモ）、D-07（保持・バックアップ）、D-08（性能・カバレッジ）、D-09（言語・UI） | 仕様第17節に従う。UUID 方式はデータモデル実装前に ADR で決定 |
 | セキュリティ連絡先 | 非公開窓口と公開可能な案内を管理者が決定 | リポジトリ公開前 |
 
-M1-05 の認証基盤は [Issue #5](https://github.com/AkiraMiyakoda/asset-registry/issues/5) と [実装・検証記録](m1-05-verification.md) で追跡する。M1-06 で共通の認可基盤を整備した。業務リソースごとの適用は各機能で検証する。
+M1-05 の認証基盤は [Issue #5](https://github.com/krmykd/asset-registry/issues/5) と [実装・検証記録](m1-05-verification.md) で追跡する。M1-06 で共通の認可基盤を整備した。業務リソースごとの適用は各機能で検証する。
 
 ## M3 の工程分割
 
@@ -88,7 +88,7 @@ M1-05 の認証基盤は [Issue #5](https://github.com/AkiraMiyakoda/asset-regis
 |M3-1|M3-01|調査・設計・自己検証。[第2回で両件Resolved](reviews/m3-01-summary.md#第2回)。[2026-12-30に完了承認](m3-01-design.md#人間による最終承認)|
 |M3-1|M3-02|[2026-12-30に完了承認](m3-02-verification.md#人間による最終承認)。[独立レビュー2回](reviews/m3-02-summary.md)。移行、業務API・監査、契約と型、実DB競合。M301-01の[6表保護と実DB検証](test-strategy.md#共通枠と回収の検証)を統合試験・E2E双方で実施|
 |M3-1|M3-03|2026-12-30 [完了承認](m3-03-verification.md#人間による最終承認)（[独立レビュー2回](reviews/m3-03-summary.md)、3件解消）。詳細操作・履歴、M301-02の[本人UUID確認と同名候補の照合・中止](m3-01-design.md#同名の貸出先の照合)を画面実装しWeb単体・Chromiumで検証|
-|M3-1|M3-04|[Issue #33](https://github.com/AkiraMiyakoda/asset-registry/issues/33)で[総合検証](m3-04-verification.md)。2026-12-30 [M3-04・M3-1完了承認](m3-04-verification.md#人間による最終承認)。[独立レビュー2回](reviews/m3-04-summary.md)で3件解消。M3全体の判定はM3-08|
+|M3-1|M3-04|[Issue #33](https://github.com/krmykd/asset-registry/issues/33)で[総合検証](m3-04-verification.md)。2026-12-30 [M3-04・M3-1完了承認](m3-04-verification.md#人間による最終承認)。[独立レビュー2回](reviews/m3-04-summary.md)で3件解消。M3全体の判定はM3-08|
 |M3-2|M3-05|[ユーザー管理の調査・設計](m3-05-design.md)。[第1回指摘対応](m3-05-review-01-response.md)で06に最終仮資格・確定前期限・相互再設定、07に警告・取消・保守導線を割当。[設計完了承認](m3-05-design.md#人間による最終承認)、ADR-0020〜0023正式採択。貸出中の無効化禁止を引き継ぎ、最後のADMIN、無効化、再有効化、失効|
 |M3-2|M3-06|[第1段階でM302-03・04を再評価し解消、6表保護承認](m3-06-stage-1.md#第1段階の管理者承認)。[第2段階](m3-06-stage-2.md)はDB移行・編集トークン・列権限と保護再実証。後続で管理API5操作・排他的PATCH、共通ロックと通常ADMIN保護、仮資格24時間・本人変更強制、認証版終端、全端末失効と監査の原子性。借主部分索引は実測判断。正式OpenAPIと生成型を照合。貸出と管理APIの競合を実証。[M302-03・04](reviews/m3-02-summary.md#受容条件と再評価)の単一取引とエンジン寿命の前提を再確認し、変化時は改善の要否を管理者に提示|
 |M3-2|M3-07|管理画面、仮資格設定・本人変更強制・再ログイン、最終発行警告・明示確認、保守案内、利用者・認証世代切替時の保護情報破棄をWeb単体とChromium E2Eで検証|
@@ -106,7 +106,7 @@ M1-05 の認証基盤は [Issue #5](https://github.com/AkiraMiyakoda/asset-regis
 
 製品基準は main `c9b0ec29a82c6e1becdfb1c72678838076d72007`。この追補より前の判断は各時点の記録として維持する。
 
-M3-06（第2〜4段階を含む、2f2d13a610da0c978e3ffcdc84e8832daa6ea0a0）とM3-07（両段階、c9b0ec29a82c6e1becdfb1c72678838076d72007）を非運用ポートフォリオに限り正式完了とした。[M3-06決裁](https://github.com/AkiraMiyakoda/asset-registry/pull/38#issuecomment-8248985902)、[M3-07決裁](https://github.com/AkiraMiyakoda/asset-registry/pull/39#issuecomment-8250237949)、[版別実績](development-log-2026-12-31.md)を参照。上記の保留・条件付き着手は当時の経緯として残す。受容5件は[個別票](m3-08-deferred-assessment.md)で追跡する。
+M3-06（第2〜4段階を含む、2f2d13a610da0c978e3ffcdc84e8832daa6ea0a0）とM3-07（両段階、c9b0ec29a82c6e1becdfb1c72678838076d72007）を非運用ポートフォリオに限り正式完了とした。[M3-06決裁](https://github.com/krmykd/asset-registry/pull/38#issuecomment-8248985902)、[M3-07決裁](https://github.com/krmykd/asset-registry/pull/39#issuecomment-8250237949)、[版別実績](development-log-2026-12-31.md)を参照。上記の保留・条件付き着手は当時の経緯として残す。受容5件は[個別票](m3-08-deferred-assessment.md)で追跡する。
 
 [M3-08の判定案](m3-08-completion-assessment.md)と[行別対応](m3-08-verification-plan.md)は審議資料。M3-08、M3-2、M3全体の正式完了は未決。main収録はADR23件、別枝で正式採択したADR-0024を含め計24件。M4-1は設計準備完了、製品実装保留。M4-2・M4-3は未着手。
 
@@ -116,6 +116,6 @@ M3-06（第2〜4段階を含む、2f2d13a610da0c978e3ffcdc84e8832daa6ea0a0）と
 
 ### 監査閲覧設計の統合準備
 
-2026-12-31、[PR #40](https://github.com/AkiraMiyakoda/asset-registry/pull/40) 統合後の基準main `9976608bdb9b9ba248b4aeba605f8c4448138844` には、M3-06・07の非運用限定正式完了と[M3ポートフォリオ10項目の限定完成決裁](m3-08-completion-assessment.md#現在の判定)を収録済み。M3-08、M3-2、M3全体の正式完了は保留。M4-1の前提であるM3-2の正式完了には代えない。
+2026-12-31、[PR #40](https://github.com/krmykd/asset-registry/pull/40) 統合後の基準main `9976608bdb9b9ba248b4aeba605f8c4448138844` には、M3-06・07の非運用限定正式完了と[M3ポートフォリオ10項目の限定完成決裁](m3-08-completion-assessment.md#現在の判定)を収録済み。M3-08、M3-2、M3全体の正式完了は保留。M4-1の前提であるM3-2の正式完了には代えない。
 
 基準mainの収録は23件。[2026-12-31採択のADR-0024](design/m4-1/adoption.md)を含む正式採択数と本提出版の[ADR一覧](adr/README.md)は各24件。再採択は行わない。[M4-1](design/m4-1/readiness.md#統合準備時点の状態)は設計準備のみ完了し、正式工程開始・製品実装は保留。M4-2・M4-3は未着手。

@@ -1,6 +1,6 @@
 # M3-06 第1段階 第1回限定独立レビュー指摘対応
 
-[Issue #37](https://github.com/AkiraMiyakoda/asset-registry/issues/37) ・ [Draft PR #38](https://github.com/AkiraMiyakoda/asset-registry/pull/38) ・ [段階別検証](m3-06-stage-1.md)
+[Issue #37](https://github.com/krmykd/asset-registry/issues/37) ・ [Draft PR #38](https://github.com/krmykd/asset-registry/pull/38) ・ [段階別検証](m3-06-stage-1.md)
 
 対象 `7d23db573122ab1e20da86950aacca2f29394d04`。管理者承認によりM302-04はResolved、M302-03は未解消。以下は自己検査。M302-03と今回3件の最終判定は第2回限定独立レビューに委ねる。
 

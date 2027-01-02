@@ -36,4 +36,4 @@ PostgreSQL統合、T5通常・最適化、Chromium、カバレッジ合算は延
 
 製品基準は main `c9b0ec29a82c6e1becdfb1c72678838076d72007`。この追補より前の判断は各時点の記録として維持する。
 
-[M3-06決裁](https://github.com/AkiraMiyakoda/asset-registry/pull/38#issuecomment-8248985902)（2f2d13a610da0c978e3ffcdc84e8832daa6ea0a0）で第3段階も非運用限定で正式完了。後続の[API合算728件と通常CI](development-log-2026-12-31.md)は当時の限定試験とは別集計。M306-S3-V01はAcceptedを維持し、本人変更時の最終期限・全端末失効・取消の一連の成立は[追加確認事項](m3-08-verification-plan.md)に残す。
+[M3-06決裁](https://github.com/krmykd/asset-registry/pull/38#issuecomment-8248985902)（2f2d13a610da0c978e3ffcdc84e8832daa6ea0a0）で第3段階も非運用限定で正式完了。後続の[API合算728件と通常CI](development-log-2026-12-31.md)は当時の限定試験とは別集計。M306-S3-V01はAcceptedを維持し、本人変更時の最終期限・全端末失効・取消の一連の成立は[追加確認事項](m3-08-verification-plan.md)に残す。

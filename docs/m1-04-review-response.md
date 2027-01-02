@@ -2,7 +2,7 @@
 
 ## 第1回独立レビュー対応
 
-レビュー対象は `0cfcc501d394ac18cfd3a84956ef213be924e0f5`。管理者が Critical 0、High 0、Medium 4、Low 2の結果を確認し、6件を修正対象とした。[PR #2](https://github.com/AkiraMiyakoda/asset-registry/pull/2)
+レビュー対象は `0cfcc501d394ac18cfd3a84956ef213be924e0f5`。管理者が Critical 0、High 0、Medium 4、Low 2の結果を確認し、6件を修正対象とした。[PR #2](https://github.com/krmykd/asset-registry/pull/2)
 
 | ID | 原因と修正 | 変更箇所と再検証 |
 | --- | --- | --- |
@@ -25,7 +25,7 @@ Web・APIの整形、Lint、型検査、Webビルド、OpenAPIと生成型の照
 
 ## 前回CIの根拠と残存課題
 
-[レビュー対象のCI実行](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/51402706181)は7件成功。ログのRunner Imageは `ubuntu-24.04`、参照された[イメージ搭載ソフトウェア一覧](https://github.com/actions/runner-images/blob/ubuntu24/20261129.29/images/ubuntu/Ubuntu2404-Readme.md)はイメージ `20261129.29.1` と Docker Compose `2.38.2` を記録している。Dockerビルドを含む統合・E2Eジョブが成功し、Compose v2のイメージビルドを検証済みとする。Gitleaksジョブでも全到達履歴・PR範囲・追跡ファイルを検査し検出0件だった。
+[レビュー対象のCI実行](https://github.com/krmykd/asset-registry/actions/runs/51402706181)は7件成功。ログのRunner Imageは `ubuntu-24.04`、参照された[イメージ搭載ソフトウェア一覧](https://github.com/actions/runner-images/blob/ubuntu24/20261129.29/images/ubuntu/Ubuntu2404-Readme.md)はイメージ `20261129.29.1` と Docker Compose `2.38.2` を記録している。Dockerビルドを含む統合・E2Eジョブが成功し、Compose v2のイメージビルドを検証済みとする。Gitleaksジョブでも全到達履歴・PR範囲・追跡ファイルを検査し検出0件だった。
 
 未検証6件は引き継ぐ。複数ワーカー実機、長時間集中負荷、OSによる子プロセス回収の大幅な遅延、Linux x86_64以外の初回導入、Safari/iOS実機、移行タイムアウト5分の実時間試験。ローカルの実障害試験とGitHubの週次・手動障害ワークフローは別に記録する。
 
@@ -33,7 +33,7 @@ Web・APIの整形、Lint、型検査、Webビルド、OpenAPIと生成型の照
 
 ## 第2回独立レビューと最終承認
 
-2026-12-24、管理者は Codex による第2回独立レビュー、独立回帰検証と [CI 7件の成功](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/51406919361)を確認し、本会話で M1-04 の完了を承認した。第3回レビューは不要と判断した。対象は [Issue #1](https://github.com/AkiraMiyakoda/asset-registry/issues/1)・[PR #2](https://github.com/AkiraMiyakoda/asset-registry/pull/2) の修正コミット `b8446cd79307df0a9c9330b63a799b6ab6ba1699`。仕様 v0.1.0 第11・14節と ADR-0011 に照らし、前回指摘6件は全件 Resolved、新規指摘は Critical・High・Medium・Low 各0件。完了記録を含む先端の CI は PR で追跡する。
+2026-12-24、管理者は Codex による第2回独立レビュー、独立回帰検証と [CI 7件の成功](https://github.com/krmykd/asset-registry/actions/runs/51406919361)を確認し、本会話で M1-04 の完了を承認した。第3回レビューは不要と判断した。対象は [Issue #1](https://github.com/krmykd/asset-registry/issues/1)・[PR #2](https://github.com/krmykd/asset-registry/pull/2) の修正コミット `b8446cd79307df0a9c9330b63a799b6ab6ba1699`。仕様 v0.1.0 第11・14節と ADR-0011 に照らし、前回指摘6件は全件 Resolved、新規指摘は Critical・High・Medium・Low 各0件。完了記録を含む先端の CI は PR で追跡する。
 
 | 指摘 | 独立再検証の結果 |
 | --- | --- |

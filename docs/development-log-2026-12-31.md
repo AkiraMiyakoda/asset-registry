@@ -2,7 +2,7 @@
 
 ## M3-06 第1段階
 
-12月30日の管理者判断D-M306-01〜03に基づき、[Issue #37](https://github.com/AkiraMiyakoda/asset-registry/issues/37)で取引識別・観測解除を同時改善。[再評価・条件別試験・初回停止と再検査](m3-06-stage-1.md)に記録。M302-03・04の解消判定は限定独立レビューに委ねる。移行・製品実装は別途指示後。
+12月30日の管理者判断D-M306-01〜03に基づき、[Issue #37](https://github.com/krmykd/asset-registry/issues/37)で取引識別・観測解除を同時改善。[再評価・条件別試験・初回停止と再検査](m3-06-stage-1.md)に記録。M302-03・04の解消判定は限定独立レビューに委ねる。移行・製品実装は別途指示後。
 
 ## M3-06 第1段階の限定レビュー指摘対応
 
@@ -38,14 +38,14 @@
 
 ### M3-06・07の正式完了まで
 
-[初回失敗と原因調査](m3-06-ci-52926558912.md)では [52926558912](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52926558912) が5/7、API行78.13%。契約試験の旧19操作期待と現行24操作の差、セッション再照会SQLと試験側の分類の差を確認した。統合の全失敗を同一原因とは断定しない。e0082e02034ab3bdc2ef5c3685257939e11fb013 と e3e780cd15fc780c94b417291d020080667bfa93 で契約期待値と試験基盤を修正し、限定独立静的レビューに合格。当時の公開承認条件と提出範囲が一致せず、公開審査で拒否され提出を停止した。管理者がこの2コミットに限って通常pushと通常CIを明示承認した後、正式な再評価を経て公開した。その他の未公開成果は対象外とした。M306-CI-R01-01・02はLow・Accepted、改善未実施。
+[初回失敗と原因調査](m3-06-ci-52926558912.md)では [52926558912](https://github.com/krmykd/asset-registry/actions/runs/52926558912) が5/7、API行78.13%。契約試験の旧19操作期待と現行24操作の差、セッション再照会SQLと試験側の分類の差を確認した。統合の全失敗を同一原因とは断定しない。e0082e02034ab3bdc2ef5c3685257939e11fb013 と e3e780cd15fc780c94b417291d020080667bfa93 で契約期待値と試験基盤を修正し、限定独立静的レビューに合格。当時の公開承認条件と提出範囲が一致せず、公開審査で拒否され提出を停止した。管理者がこの2コミットに限って通常pushと通常CIを明示承認した後、正式な再評価を経て公開した。その他の未公開成果は対象外とした。M306-CI-R01-01・02はLow・Accepted、改善未実施。
 
 |工程・決裁|提出HEAD → main|マージ前 → 後の通常CI|各回の成功数と行カバレッジ|
 |---|---|---|---|
-|[PR #38](https://github.com/AkiraMiyakoda/asset-registry/pull/38)・[M3-06決裁](https://github.com/AkiraMiyakoda/asset-registry/pull/38#issuecomment-8248985902)|e3e780cd15fc780c94b417291d020080667bfa93 → 2f2d13a610da0c978e3ffcdc84e8832daa6ea0a0|[52930008792](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52930008792) → [52931277404](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52931277404)|887件（728＋124＋35）、API 93.85%、Web 92.91%|
-|[PR #39](https://github.com/AkiraMiyakoda/asset-registry/pull/39)・[M3-07決裁](https://github.com/AkiraMiyakoda/asset-registry/pull/39#issuecomment-8250237949)|07cdc84036c364c70eccd56436ebacd42fb199f9 → c9b0ec29a82c6e1becdfb1c72678838076d72007|[52934604345](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52934604345) → [52936089390](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52936089390)|1,004件（728＋241＋35）、API 93.85%、Web 94.63%|
+|[PR #38](https://github.com/krmykd/asset-registry/pull/38)・[M3-06決裁](https://github.com/krmykd/asset-registry/pull/38#issuecomment-8248985902)|e3e780cd15fc780c94b417291d020080667bfa93 → 2f2d13a610da0c978e3ffcdc84e8832daa6ea0a0|[52930008792](https://github.com/krmykd/asset-registry/actions/runs/52930008792) → [52931277404](https://github.com/krmykd/asset-registry/actions/runs/52931277404)|887件（728＋124＋35）、API 93.85%、Web 92.91%|
+|[PR #39](https://github.com/krmykd/asset-registry/pull/39)・[M3-07決裁](https://github.com/krmykd/asset-registry/pull/39#issuecomment-8250237949)|07cdc84036c364c70eccd56436ebacd42fb199f9 → c9b0ec29a82c6e1becdfb1c72678838076d72007|[52934604345](https://github.com/krmykd/asset-registry/actions/runs/52934604345) → [52936089390](https://github.com/krmykd/asset-registry/actions/runs/52936089390)|1,004件（728＋241＋35）、API 93.85%、Web 94.63%|
 
-全4回それぞれ必須7/7、失敗・エラー・スキップ各0、公開4/4の対象SHA・SHA-256・ZIP・明細照合済み。M3-06（第2〜4段階含む）は[Issue #37完了](https://github.com/AkiraMiyakoda/asset-registry/issues/37#issuecomment-8248986278)。M3-07は [52932926381](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52932926381) の後に提出枝へmainを取り込んだ。比較したコミットは下表のとおり。両工程の正式完了は非運用ポートフォリオ限定。これらは承認済みの履歴で、今回の資料版での再測定はない。
+全4回それぞれ必須7/7、失敗・エラー・スキップ各0、公開4/4の対象SHA・SHA-256・ZIP・明細照合済み。M3-06（第2〜4段階含む）は[Issue #37完了](https://github.com/krmykd/asset-registry/issues/37#issuecomment-8248986278)。M3-07は [52932926381](https://github.com/krmykd/asset-registry/actions/runs/52932926381) の後に提出枝へmainを取り込んだ。比較したコミットは下表のとおり。両工程の正式完了は非運用ポートフォリオ限定。これらは承認済みの履歴で、今回の資料版での再測定はない。
 
 ### PR #39の比較対象
 

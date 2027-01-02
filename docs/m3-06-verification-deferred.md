@@ -2,7 +2,7 @@
 
 > **現行判定（2026-12-31）**　5件とも Accepted。[個別の決裁と受容範囲](#管理者決裁)を優先する。以下、決裁前の状態・重要度・期限・指摘経緯・修正証跡は当時の記録として保存する。
 
-2026-12-31 登録。[中断記録](m3-06-stage-2-review-02-interrupted.md)・[第1回からの限定差分](https://github.com/AkiraMiyakoda/asset-registry/compare/597fa95b4f374a17775ced4053c9e29d59d45501...7a7630e6897356908f56d68ae25c0ece15bd663f)。以下の共通列を各行に適用する。
+2026-12-31 登録。[中断記録](m3-06-stage-2-review-02-interrupted.md)・[第1回からの限定差分](https://github.com/krmykd/asset-registry/compare/597fa95b4f374a17775ced4053c9e29d59d45501...7a7630e6897356908f56d68ae25c0ece15bd663f)。以下の共通列を各行に適用する。
 
 - 対象SHA `7a7630e6897356908f56d68ae25c0ece15bd663f`。全件Medium・必須。第1回が修正前に指摘。管理者は全修正と延期管理を承認。個別リスク受容・解消は未承認。次段階は登録後に限定着手だけ承認。
 - 延期理由は安全制限による第2回中断。各行の独立欄は第1回の検出範囲。修正後の独立確認成立は各件とも証跡不足。自己検証欄は実装者報告であり、最終判断は全件未確定。
@@ -110,7 +110,7 @@
 
 製品基準は main `c9b0ec29a82c6e1becdfb1c72678838076d72007`。この追補より前の判断は各時点の記録として維持する。
 
-[M3-06決裁](https://github.com/AkiraMiyakoda/asset-registry/pull/38#issuecomment-8248985902)（2f2d13a610da0c978e3ffcdc84e8832daa6ea0a0）と[M3-07決裁](https://github.com/AkiraMiyakoda/asset-registry/pull/39#issuecomment-8250237949)（c9b0ec29a82c6e1becdfb1c72678838076d72007）で前工程の正式承認保留を非運用範囲で解除。旧判定からの変更は管理者による5件の個別受容のみ。後続CIの適用限界は[個別再評価資料](m3-08-deferred-assessment.md)に追記した。M302-03・04、M306-01〜07はResolvedを維持。M3-08正式判定前に試験基盤変更を含む差分が受容条件に及ぼす影響を管理者が再確認する。
+[M3-06決裁](https://github.com/krmykd/asset-registry/pull/38#issuecomment-8248985902)（2f2d13a610da0c978e3ffcdc84e8832daa6ea0a0）と[M3-07決裁](https://github.com/krmykd/asset-registry/pull/39#issuecomment-8250237949)（c9b0ec29a82c6e1becdfb1c72678838076d72007）で前工程の正式承認保留を非運用範囲で解除。旧判定からの変更は管理者による5件の個別受容のみ。後続CIの適用限界は[個別再評価資料](m3-08-deferred-assessment.md)に追記した。M302-03・04、M306-01〜07はResolvedを維持。M3-08正式判定前に試験基盤変更を含む差分が受容条件に及ぼす影響を管理者が再確認する。
 
 ### 2026-12-31 継続適用の決裁
 

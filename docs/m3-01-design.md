@@ -1,7 +1,7 @@
 # Asset Registry｜M3-01 調査・設計
 
 2026-12-30 ｜ **[完了承認済み](#人間による最終承認)** ｜ [仕様 v0.1.0](specification.md) 第3〜7・9・11・14・15節
-調査開始時の基準 [650334217e6e57795a4d6e53648acab8a0d79dee](https://github.com/AkiraMiyakoda/asset-registry/tree/650334217e6e57795a4d6e53648acab8a0d79dee)。以下のパスはこの版のルート相対。設計の承認は実装許可や仕様改訂を意味しない。正式なAPI契約の更新はM3-02で行う。
+調査開始時の基準 [650334217e6e57795a4d6e53648acab8a0d79dee](https://github.com/krmykd/asset-registry/tree/650334217e6e57795a4d6e53648acab8a0d79dee)。以下のパスはこの版のルート相対。設計の承認は実装許可や仕様改訂を意味しない。正式なAPI契約の更新はM3-02で行う。
 
 ## 1　工程と受入の対応
 
@@ -236,11 +236,11 @@ T4の本人照合はM3-03で[照合手順](#同名の貸出先の照合)の表�
 
 ## 人間による最終承認
 
-2026-12-30、管理者は[Issue #25](https://github.com/AkiraMiyakoda/asset-registry/issues/25)・[PR #26](https://github.com/AkiraMiyakoda/asset-registry/pull/26)の設計工程M3-01の完了を承認した。レビュー基準mainは `72a7eedf36f14cdc8071a23d769b0680418bd5db`。第1回対象は `b4c218c161e4a89b51fcb438f0598a85d9136ede`、第2回・最終承認対象は [27a1beaa85256fc37f1630f81d993e967d6834f0](https://github.com/AkiraMiyakoda/asset-registry/commit/27a1beaa85256fc37f1630f81d993e967d6834f0)。
+2026-12-30、管理者は[Issue #25](https://github.com/krmykd/asset-registry/issues/25)・[PR #26](https://github.com/krmykd/asset-registry/pull/26)の設計工程M3-01の完了を承認した。レビュー基準mainは `72a7eedf36f14cdc8071a23d769b0680418bd5db`。第1回対象は `b4c218c161e4a89b51fcb438f0598a85d9136ede`、第2回・最終承認対象は [27a1beaa85256fc37f1630f81d993e967d6834f0](https://github.com/krmykd/asset-registry/commit/27a1beaa85256fc37f1630f81d993e967d6834f0)。
 
 [独立設計レビュー2回](reviews/m3-01-summary.md)を経てM301-01・M301-02の設計上のResolved判定、D-M3-01〜10、[ADR-0015の補足](adr/0015-asset-model.md#m3-01-の補足)を承認した。[ADR-0017](adr/0017-loan-model.md)・[0018](adr/0018-loan-transactions.md)・[0019](adr/0019-loan-api-audit.md)を正式採択し、採択済みは計19件。残る必須修正はなく、第3回は不要と判断した。管理者は最終文書差分を確認し、表記修正と必須CIの成功を条件にマージを承認した。
 
-[第2回対象CI](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52690577033)は必須7/7成功。公開成果物4件の再集計はAPI単体188件（合算から統合を差し引いた値）、PostgreSQL統合89件、API合算277件、Web単体79件、Chromium 21件。重複除外377件成功、API行94.63%（1,023/1,081）、Web行92.67%（481/519）。これは既存機能の回帰結果であり、M3の新規業務機能は未実装・未検証。
+[第2回対象CI](https://github.com/krmykd/asset-registry/actions/runs/52690577033)は必須7/7成功。公開成果物4件の再集計はAPI単体188件（合算から統合を差し引いた値）、PostgreSQL統合89件、API合算277件、Web単体79件、Chromium 21件。重複除外377件成功、API行94.63%（1,023/1,081）、Web行92.67%（481/519）。これは既存機能の回帰結果であり、M3の新規業務機能は未実装・未検証。
 
 ### 承認済みの引継ぎ事項
 

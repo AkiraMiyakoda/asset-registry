@@ -1,6 +1,6 @@
 # M3-06 第2段階 第2回限定独立レビュー中断記録
 
-2026-12-31 管理者判断。[Issue #37](https://github.com/AkiraMiyakoda/asset-registry/issues/37)・[Draft PR #38](https://github.com/AkiraMiyakoda/asset-registry/pull/38)。基準main `4f35aa16141aea4f5edb146c2e776599a5914cae`。第1段階の承認対象 `ebb03a6084a8d33e03f80c9641f65aa077df1465`、[承認文書](m3-06-stage-1.md) `26bf1e1bb11991a9d1176b7f2b64d503d4ed584b`。M302-03・04、M306-01〜07はResolvedを維持する。
+2026-12-31 管理者判断。[Issue #37](https://github.com/krmykd/asset-registry/issues/37)・[Draft PR #38](https://github.com/krmykd/asset-registry/pull/38)。基準main `4f35aa16141aea4f5edb146c2e776599a5914cae`。第1段階の承認対象 `ebb03a6084a8d33e03f80c9641f65aa077df1465`、[承認文書](m3-06-stage-1.md) `26bf1e1bb11991a9d1176b7f2b64d503d4ed584b`。M302-03・04、M306-01〜07はResolvedを維持する。
 
 |証跡区分|確認できる範囲|
 |---|---|
@@ -8,7 +8,7 @@
 |第2回の独立検証・独立実測|修正版 7a7630e6897356908f56d68ae25c0ece15bd663f に対する項目単位の完了証跡を今回の資料から特定できず。件数・所要時間・判定は不明。|
 |第2回の静的レビュー|完了範囲と所見の帰属を確認できず。指摘なしとは判定しない。|
 |実装者による自己検証・CI|[報告値](m3-06-stage-2.md#修正後の報告値)と[初回失敗・再実行](m3-06-stage-2-review-01-response.md)を保持。|
-|公開成果物|[Run 52816400013](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52816400013)の4件は実装者が対象SHA、登録SHA-256、ZIP整合、JUnit宣言・明細、カバレッジをローカルと照合し一致と報告。ダイジェストはPR本文。第2回担当による別集計の成立は未確認。|
+|公開成果物|[Run 52816400013](https://github.com/krmykd/asset-registry/actions/runs/52816400013)の4件は実装者が対象SHA、登録SHA-256、ZIP整合、JUnit宣言・明細、カバレッジをローカルと照合し一致と報告。ダイジェストはPR本文。第2回担当による別集計の成立は未確認。|
 |中断・未確認|安全制限により第2回を中断。下記台帳の独立確認が残る。個々の開始・中断位置、未着手との区別は証跡不足のため不明。中断自体から製品不具合も技術的解消も推認しない。|
 
 今回は文書整理のみ。対象検証の再実行・再現・別経路での代替、CI再起動、成果物の再取得は行っていない。非公開原文や診断情報は公開対象外。今後も安全制限を迂回せず、参照可能な既存証跡と適切な人間の評価を使う。
@@ -25,4 +25,4 @@
 
 製品基準は main `c9b0ec29a82c6e1becdfb1c72678838076d72007`。この追補より前の判断は各時点の記録として維持する。
 
-[M3-06決裁](https://github.com/AkiraMiyakoda/asset-registry/pull/38#issuecomment-8248985902)（2f2d13a610da0c978e3ffcdc84e8832daa6ea0a0）により第2段階を含むM3-06は非運用限定で正式完了。中断した第2回レビューは再開・完遂していない。後続の[通常CI](development-log-2026-12-31.md)は移行・回収の独立実測を補完し切らない。[4件の判定](m3-08-deferred-assessment.md)はAcceptedのまま。
+[M3-06決裁](https://github.com/krmykd/asset-registry/pull/38#issuecomment-8248985902)（2f2d13a610da0c978e3ffcdc84e8832daa6ea0a0）により第2段階を含むM3-06は非運用限定で正式完了。中断した第2回レビューは再開・完遂していない。後続の[通常CI](development-log-2026-12-31.md)は移行・回収の独立実測を補完し切らない。[4件の判定](m3-08-deferred-assessment.md)はAcceptedのまま。

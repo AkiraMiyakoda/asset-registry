@@ -1,8 +1,8 @@
 # M3-04 貸出・返却・状態変更と追跡の総合検証
 
-2026-12-30 ｜ [Issue #33](https://github.com/AkiraMiyakoda/asset-registry/issues/33) ｜ [仕様 v0.1.0](specification.md)
+2026-12-30 ｜ [Issue #33](https://github.com/krmykd/asset-registry/issues/33) ｜ [仕様 v0.1.0](specification.md)
 
-基準は `ccf0ae276a115c01bf0d4651b1d6db052dfa8658`。[PR #32](https://github.com/AkiraMiyakoda/asset-registry/pull/32)のマージ、Issue #31のCompleted、[mainのCI 7/7](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52738999661)、ローカルmain・origin/main・GitHub mainの一致と変更なしを確認。検証用の試験と文書だけを変更した。検証コミットとCI実行番号は循環参照を避けてドラフトPRに記録する。
+基準は `ccf0ae276a115c01bf0d4651b1d6db052dfa8658`。[PR #32](https://github.com/krmykd/asset-registry/pull/32)のマージ、Issue #31のCompleted、[mainのCI 7/7](https://github.com/krmykd/asset-registry/actions/runs/52738999661)、ローカルmain・origin/main・GitHub mainの一致と変更なしを確認。検証用の試験と文書だけを変更した。検証コミットとCI実行番号は循環参照を避けてドラフトPRに記録する。
 
 第1回提出時の通常回帰525件と初回失敗記録を保持する。以下の時刻・開示判定は[第1回指摘対応](m3-04-review-01-response.md)に従って更新した。修正後の件数と確認範囲は同記録を参照。
 
@@ -128,7 +128,7 @@ M3-2のユーザー管理、特にM3-06の実管理APIとの競合とM302-03・0
 |通常回帰|543件（失敗・エラー・スキップ各0件）|
 |API行|95.10%（1,224/1,287行）|
 |Web行|92.91%（603/649行）|
-|[必須CI](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52748710998)|7/7成功|
+|[必須CI](https://github.com/krmykd/asset-registry/actions/runs/52748710998)|7/7成功|
 
 M2の377件から166件、M3-03の521件から22件増。最適化実行、T5再実行、限定反復、独立追加試験は重複加算しない。
 

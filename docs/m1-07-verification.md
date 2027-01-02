@@ -1,6 +1,6 @@
 # M1-07 認証・認可の総合検証
 
-2026-12-28、[Issue #11](https://github.com/AkiraMiyakoda/asset-registry/issues/11)。基準 main は `0840decc8d7fc3cb5c5c2c7195f1044f7c830d97`。管理者が調査後の計画とドラフト PR 提出までを承認し、Codex で対応関係の調査、試験補完と自己検証を実施。[人間による最終承認](#人間による最終承認)は同日。
+2026-12-28、[Issue #11](https://github.com/krmykd/asset-registry/issues/11)。基準 main は `0840decc8d7fc3cb5c5c2c7195f1044f7c830d97`。管理者が調査後の計画とドラフト PR 提出までを承認し、Codex で対応関係の調査、試験補完と自己検証を実施。[人間による最終承認](#人間による最終承認)は同日。
 
 ## 要求と既存試験
 
@@ -51,7 +51,7 @@ DB スクリプトは起動・回収を含む経過時間。並行実行やキ�
 
 ## 人間による最終承認
 
-2026-12-28、プロジェクト管理者は [PR #12](https://github.com/AkiraMiyakoda/asset-registry/pull/12) の `77527b1f9efafc9c3f997c78bce3b4a3b166ad31` に対する[第1回独立レビュー](reviews/m1-07-summary.md)と[必須 CI 7件の成功](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52153198510)を確認し、M1-07 の完了とマージを承認した。Critical・High・Medium は各0件、Low は1件。必須修正は0件で、第2回独立レビューは不要と判断した。承認記録の追加後もマージ前に同じ必須 CI を確認する。
+2026-12-28、プロジェクト管理者は [PR #12](https://github.com/krmykd/asset-registry/pull/12) の `77527b1f9efafc9c3f997c78bce3b4a3b166ad31` に対する[第1回独立レビュー](reviews/m1-07-summary.md)と[必須 CI 7件の成功](https://github.com/krmykd/asset-registry/actions/runs/52153198510)を確認し、M1-07 の完了とマージを承認した。Critical・High・Medium は各0件、Low は1件。必須修正は0件で、第2回独立レビューは不要と判断した。承認記録の追加後もマージ前に同じ必須 CI を確認する。
 
 ### M107-01（Low）Accepted
 
