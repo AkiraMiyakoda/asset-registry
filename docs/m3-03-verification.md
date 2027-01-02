@@ -1,8 +1,8 @@
 # M3-03 貸出返却画面・状態管理・貸出履歴の自己検証
 
-2026-12-30 ｜ [Issue #31](https://github.com/AkiraMiyakoda/asset-registry/issues/31) ｜ [仕様 v0.1.0](specification.md) ｜ [M3-01 設計](m3-01-design.md) ｜ [M3-02 承認時点](m3-02-verification.md#人間による最終承認)
+2026-12-30 ｜ [Issue #31](https://github.com/krmykd/asset-registry/issues/31) ｜ [仕様 v0.1.0](specification.md) ｜ [M3-01 設計](m3-01-design.md) ｜ [M3-02 承認時点](m3-02-verification.md#人間による最終承認)
 
-[PR #30](https://github.com/AkiraMiyakoda/asset-registry/pull/30) のマージと Issue #29 の完了を確認。着手時のローカル main・origin/main・GitHub main は `ae21655e8a459a05fa3d6a59b47d32613d973ed7` で一致し、作業ツリーはクリーン。管理者が着手を承認し、Codex が実装、試験、公開画像・記録の確認を担当。以下は初回提出時の記録。最終判定は[人間による最終承認](#人間による最終承認)を参照。
+[PR #30](https://github.com/krmykd/asset-registry/pull/30) のマージと Issue #29 の完了を確認。着手時のローカル main・origin/main・GitHub main は `ae21655e8a459a05fa3d6a59b47d32613d973ed7` で一致し、作業ツリーはクリーン。管理者が着手を承認し、Codex が実装、試験、公開画像・記録の確認を担当。以下は初回提出時の記録。最終判定は[人間による最終承認](#人間による最終承認)を参照。
 
 ## 要求と設計の対応
 
@@ -69,13 +69,13 @@ scripts/test-db.sh e2e
 
 ## 人間による最終承認
 
-2026-12-30、管理者は[第1回・第2回独立レビュー](reviews/m3-03-summary.md)の結果を確認し、[PR #32](https://github.com/AkiraMiyakoda/asset-registry/pull/32) の第2回対象 `760a2b64eabffdb943f330bd9cf3c100a3dea35c` でM3-03の完了を承認した。マージ判断は最終文書差分の確認と分ける。
+2026-12-30、管理者は[第1回・第2回独立レビュー](reviews/m3-03-summary.md)の結果を確認し、[PR #32](https://github.com/krmykd/asset-registry/pull/32) の第2回対象 `760a2b64eabffdb943f330bd9cf3c100a3dea35c` でM3-03の完了を承認した。マージ判断は最終文書差分の確認と分ける。
 
 第1回は通常回帰500件成功後にMedium 2件とLow 1件を検出した。第2回では M303-01（連続した結果不明時の履歴）、M303-02（応答日時）、M303-03（無効化前の対象確認）をそれぞれResolvedとした。新規指摘0件、残存必須修正0件で、第3回は不要と判断した。
 
 ### 承認時の品質実績
 
-採択済みADRは19件。[承認対象CI](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52731839426)の必須7件が成功し、公開成果物4件の対象SHA・SHA-256・ZIPとJUnit明細・行数を確認した。独立回帰結果と一致した。
+採択済みADRは19件。[承認対象CI](https://github.com/krmykd/asset-registry/actions/runs/52731839426)の必須7件が成功し、公開成果物4件の対象SHA・SHA-256・ZIPとJUnit明細・行数を確認した。独立回帰結果と一致した。
 
 |通常回帰|成功件数|行カバレッジ|
 |---|---:|---:|

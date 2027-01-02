@@ -1,6 +1,6 @@
 # M3-06 第2段階　ユーザー管理のDB移行と回収保護
 
-[Issue #37](https://github.com/AkiraMiyakoda/asset-registry/issues/37)・[Draft PR #38](https://github.com/AkiraMiyakoda/asset-registry/pull/38)。着手基準は[第1段階の管理者承認](m3-06-stage-1.md#第1段階の管理者承認)を単独で記録した `26bf1e1bb11991a9d1176b7f2b64d503d4ed584b`。承認時の通常654件、API 95.10%、Web 92.91%、T5各186件、必須7/7と比較する。限定独立レビュー・管理者判定は別工程。
+[Issue #37](https://github.com/krmykd/asset-registry/issues/37)・[Draft PR #38](https://github.com/krmykd/asset-registry/pull/38)。着手基準は[第1段階の管理者承認](m3-06-stage-1.md#第1段階の管理者承認)を単独で記録した `26bf1e1bb11991a9d1176b7f2b64d503d4ed584b`。承認時の通常654件、API 95.10%、Web 92.91%、T5各186件、必須7/7と比較する。限定独立レビュー・管理者判定は別工程。
 
 ## 移行の契約
 
@@ -48,7 +48,7 @@ Chromiumは移行後の初回35件成功。回収検査の順序修正後の実�
 
 |修正版 7a7630e の実装担当者報告・CI実績|値|
 |---|---|
-|採択ADR・必須CI|23件・[7/7](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52816400013)|
+|採択ADR・必須CI|23件・[7/7](https://github.com/krmykd/asset-registry/actions/runs/52816400013)|
 |API単体・PostgreSQL統合・合算|205＋410＝615件|
 |Web単体・Chromium E2E・重複除外総数|121＋35、計771件|
 |API・Web行カバレッジ|95.11%・92.91%|

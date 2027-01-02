@@ -1,6 +1,6 @@
 # M2-01 第1回独立設計レビューへの対応
 
-[Issue #15](https://github.com/AkiraMiyakoda/asset-registry/issues/15)・[ドラフト PR #16](https://github.com/AkiraMiyakoda/asset-registry/pull/16)・[第1回対象](https://github.com/AkiraMiyakoda/asset-registry/commit/2d857df55154a76cc63402acff049519461b34a7)。対象は仕様 v0.1.0、D-M2-05・07〜11、UI-003・005、NFR-002〜004・007・011、AC-03・08・11 の関連範囲。
+[Issue #15](https://github.com/krmykd/asset-registry/issues/15)・[ドラフト PR #16](https://github.com/krmykd/asset-registry/pull/16)・[第1回対象](https://github.com/krmykd/asset-registry/commit/2d857df55154a76cc63402acff049519461b34a7)。対象は仕様 v0.1.0、D-M2-05・07〜11、UI-003・005、NFR-002〜004・007・011、AC-03・08・11 の関連範囲。
 
 2026-12-28、管理者が第1回の結果（Critical・High 各0、Medium 2、Low 2）を承認し、任意改善を含む4件の文書修正と限定再レビューを指示した。[第2回の判定](reviews/m2-01-summary.md)は全件 **Resolved（設計上の解消）**。現在の製品での不具合を実測した記録ではない。
 

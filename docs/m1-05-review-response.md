@@ -1,6 +1,6 @@
 # M1-05 第1回独立レビューと修正対応
 
-基準 `00d0a79dd9904e29d5872b4c72b0d9bf431dcfd1`、[Issue #5](https://github.com/AkiraMiyakoda/asset-registry/issues/5)、[PR #6](https://github.com/AkiraMiyakoda/asset-registry/pull/6)。人間が第1回独立レビューの Medium 6件、Low 3件をすべて採用した。指摘本文は作業指示に基づき整理した。以下は実装担当の対応記録で、第2回独立レビューの判定は未実施。
+基準 `00d0a79dd9904e29d5872b4c72b0d9bf431dcfd1`、[Issue #5](https://github.com/krmykd/asset-registry/issues/5)、[PR #6](https://github.com/krmykd/asset-registry/pull/6)。人間が第1回独立レビューの Medium 6件、Low 3件をすべて採用した。指摘本文は作業指示に基づき整理した。以下は実装担当の対応記録で、第2回独立レビューの判定は未実施。
 
 | ID | 原因 | 修正と回帰 |
 | --- | --- | --- |

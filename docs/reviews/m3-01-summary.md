@@ -1,10 +1,10 @@
 # M3-01 独立設計レビュー公開概要
 
-2026-12-30 ｜ [Issue #25](https://github.com/AkiraMiyakoda/asset-registry/issues/25)・[ドラフトPR #26](https://github.com/AkiraMiyakoda/asset-registry/pull/26) ｜ [設計書](../m3-01-design.md)・[指摘対応記録](../m3-01-review-01-response.md)
+2026-12-30 ｜ [Issue #25](https://github.com/krmykd/asset-registry/issues/25)・[ドラフトPR #26](https://github.com/krmykd/asset-registry/pull/26) ｜ [設計書](../m3-01-design.md)・[指摘対応記録](../m3-01-review-01-response.md)
 
 ## 第1回
 
-対象 [b4c218c161e4a89b51fcb438f0598a85d9136ede](https://github.com/AkiraMiyakoda/asset-registry/commit/b4c218c161e4a89b51fcb438f0598a85d9136ede)。独立レビューでは、依存保守を取り込んだ後も当初の設計差分（10文書、356行追加・2行削除）が同一であることを確認した。相対参照181件（見出し45件を含む）、空白差分、許可6遷移、版境界15セル、同版の2操作を組み合わせた抽象モデルの648順序を検査した。競合11場面、権限別の開示、監査14種、画面と試験データ回収の計画も静的に評価した。
+対象 [b4c218c161e4a89b51fcb438f0598a85d9136ede](https://github.com/krmykd/asset-registry/commit/b4c218c161e4a89b51fcb438f0598a85d9136ede)。独立レビューでは、依存保守を取り込んだ後も当初の設計差分（10文書、356行追加・2行削除）が同一であることを確認した。相対参照181件（見出し45件を含む）、空白差分、許可6遷移、版境界15セル、同版の2操作を組み合わせた抽象モデルの648順序を検査した。競合11場面、権限別の開示、監査14種、画面と試験データ回収の計画も静的に評価した。
 
 |指摘|設計上の懸念|管理者判断|
 |---|---|---|
@@ -15,13 +15,13 @@ ADR-0015の補足は妥当で、0017〜0019は個別に採択可能との評価�
 
 ## 第2回
 
-対象 [27a1beaa85256fc37f1630f81d993e967d6834f0](https://github.com/AkiraMiyakoda/asset-registry/commit/27a1beaa85256fc37f1630f81d993e967d6834f0)。[第1回からの6文書の差分](https://github.com/AkiraMiyakoda/asset-registry/compare/b4c218c161e4a89b51fcb438f0598a85d9136ede...27a1beaa85256fc37f1630f81d993e967d6834f0)と関連設計・試験計画を再評価した。両件とも**設計上Resolved**。新規指摘・残存する必須修正は各0件。
+対象 [27a1beaa85256fc37f1630f81d993e967d6834f0](https://github.com/krmykd/asset-registry/commit/27a1beaa85256fc37f1630f81d993e967d6834f0)。[第1回からの6文書の差分](https://github.com/krmykd/asset-registry/compare/b4c218c161e4a89b51fcb438f0598a85d9136ede...27a1beaa85256fc37f1630f81d993e967d6834f0)と関連設計・試験計画を再評価した。両件とも**設計上Resolved**。新規指摘・残存する必須修正は各0件。
 
 - **M301-01**　統合試験・E2Eの初期化と回収で、6表の排他保護後、変更前に共通枠全行が正規キーの1行だけであることを確認する。所有不一致時の全変更SQL発行0件・6表不変と、途中例外時の全取消を区別した。[6条件の実証](../test-strategy.md#共通枠と回収の検証)はM3-02に残る。
 - **M301-02**　既存の本人APIから完全なUUIDを取得できる。照合不能・不一致なら貸出要求を送らず、送信時にはサーバーで認可と借主の有効性を再確認する。[本人確認の導線](../m3-01-design.md#同名の貸出先の照合)はM3-03で実装・検証する。人による照合の正確性は保証できない。
 
 ## 回帰確認と判定範囲
 
-[第1回CI](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52686957391)と[第2回CI](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52690577033)は各対象SHAで必須7/7成功。両レビューで各4成果物のSHA-256、ZIP、JUnitと行明細を照合した。各回ともAPI合算277件（実PostgreSQL統合89件、差引単体188件）、Web単体79件、Chromium 21件で重複除外377件成功。失敗・エラー・スキップは0件。API行94.63%（1,023/1,081）、Web行92.67%（481/519）。
+[第1回CI](https://github.com/krmykd/asset-registry/actions/runs/52686957391)と[第2回CI](https://github.com/krmykd/asset-registry/actions/runs/52690577033)は各対象SHAで必須7/7成功。両レビューで各4成果物のSHA-256、ZIP、JUnitと行明細を照合した。各回ともAPI合算277件（実PostgreSQL統合89件、差引単体188件）、Web単体79件、Chromium 21件で重複除外377件成功。失敗・エラー・スキップは0件。API行94.63%（1,023/1,081）、Web行92.67%（481/519）。
 
 両レビューともローカルでの全面回帰は再実行していない。CIが確認したのは既存機能であり、M3の実装・実DB競合・画面動作は未実証。管理者は第2回の判定を受け、第3回不要と判断し、[設計の完了とADR採択を承認](../m3-01-design.md#人間による最終承認)した。マージと次工程の着手は別判断とする。

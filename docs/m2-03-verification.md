@@ -1,6 +1,6 @@
 # M2-03 資産管理画面の自己検証
 
-2026-12-28 • [Issue #21](https://github.com/AkiraMiyakoda/asset-registry/issues/21) • 基準 main `6fca605bca72fc9f6e771163c562e6c936e39e80`。[最終承認済み](#人間による最終承認)。
+2026-12-28 • [Issue #21](https://github.com/krmykd/asset-registry/issues/21) • 基準 main `6fca605bca72fc9f6e771163c562e6c936e39e80`。[最終承認済み](#人間による最終承認)。
 
 ## 要求と確認内容
 
@@ -41,7 +41,7 @@
 | 固定ランタイム・契約照合・依存監査 | scripts の check-runtime、check-contract、check-dependencies が成功。OpenAPI・生成型に差分なし、npm と Python 68依存（除外0）で既知の脆弱性検出なし |
 | 静的検査 | Ruff 整形・Lint、mypy、Web の npm run check（Prettier・ESLint・型検査・ビルド）が成功 |
 
-[前工程](m2-02-verification.md)の286件から47件増え、重複除外後333件。初回の状態選択欄の特定と、ブラウザーで中断した要求の再開を試みた試験が失敗した。ロールと名前を使う選択、実ロックと応答引き渡しによる待機に改めた。Web 単体の曖昧な要素指定と静的検査の指摘も修正し再実行した。秘密情報検査と必須 CI の最終結果は [Issue #21](https://github.com/AkiraMiyakoda/asset-registry/issues/21) に紐づく PR の対象コミットで確認する。
+[前工程](m2-02-verification.md)の286件から47件増え、重複除外後333件。初回の状態選択欄の特定と、ブラウザーで中断した要求の再開を試みた試験が失敗した。ロールと名前を使う選択、実ロックと応答引き渡しによる待機に改めた。Web 単体の曖昧な要素指定と静的検査の指摘も修正し再実行した。秘密情報検査と必須 CI の最終結果は [Issue #21](https://github.com/krmykd/asset-registry/issues/21) に紐づく PR の対象コミットで確認する。
 
 ## 第1回独立レビュー後の再検証
 
@@ -49,7 +49,7 @@
 
 ## 人間による最終承認
 
-2026-12-28、プロジェクト管理者は [PR #22](https://github.com/AkiraMiyakoda/asset-registry/pull/22) の `fbedbe813fec6aae8ecc11b144aa4bf1d8418820` について、[第2回独立レビュー](reviews/m2-03-summary.md)の総合判定と M203-01〜04 全件の Resolved を承認した。残存リスクと未検証事項を受容し、追加修正・第3回レビューは不要と判断した。M2-03 の完了と、承認記録の反映・必須 CI 成功後の main へのマージを承認した。
+2026-12-28、プロジェクト管理者は [PR #22](https://github.com/krmykd/asset-registry/pull/22) の `fbedbe813fec6aae8ecc11b144aa4bf1d8418820` について、[第2回独立レビュー](reviews/m2-03-summary.md)の総合判定と M203-01〜04 全件の Resolved を承認した。残存リスクと未検証事項を受容し、追加修正・第3回レビューは不要と判断した。M2-03 の完了と、承認記録の反映・必須 CI 成功後の main へのマージを承認した。
 
 | 承認時の指標 | 実績 |
 | --- | ---: |
@@ -59,7 +59,7 @@
 | 重複除外後 | 354件成功 |
 | API 行 | 92.99%（981/1,055行） |
 | Web 行 | 92.46%（466/504行） |
-| [必須 CI](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52181421659) | 7/7成功 |
+| [必須 CI](https://github.com/krmykd/asset-registry/actions/runs/52181421659) | 7/7成功 |
 
 最適化 Python の単体21件、実 PostgreSQL の追加独立検証、統合試験の再実行は別枠とした。
 

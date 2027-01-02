@@ -1,6 +1,6 @@
 # M2-04 ダッシュボードと M2 総合検証
 
-2026-12-28、[Issue #23](https://github.com/AkiraMiyakoda/asset-registry/issues/23)。基準 main は `2d95c184b179854472ab66000d9534ef09cec7ac`。管理者が実装と自己検証を承認し、Codex が実施した。[M2-04 と M2 全体の最終承認](#人間による最終承認)を末尾に記録した。
+2026-12-28、[Issue #23](https://github.com/krmykd/asset-registry/issues/23)。基準 main は `2d95c184b179854472ab66000d9534ef09cec7ac`。管理者が実装と自己検証を承認し、Codex が実施した。[M2-04 と M2 全体の最終承認](#人間による最終承認)を末尾に記録した。
 
 ## 要求と証跡
 
@@ -34,7 +34,7 @@ D-M2-12 の工程別に、[M2-01 設計](reviews/m2-01-summary.md)、[M2-02 API]
 | Chromium E2E | 18 | 21 | 一覧との連携、通信失敗と再試行、旧応答の破棄3件 |
 | 重複除外 | 354 | 377 | 合算の重複を除き23件増 |
 
-- API は apps/api の `uv run --locked pytest tests/unit` と、ルートの `./scripts/test-db.sh` の integration・coverage・e2e を使用。API 行は92.99%から94.63%（1,023/1,081）。[基準 main の成果物](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52183469062)と比べ、dashboard.py が23/23行増え、契約試験で OpenAPI を生成する main.py は44/61から63/64になった。
+- API は apps/api の `uv run --locked pytest tests/unit` と、ルートの `./scripts/test-db.sh` の integration・coverage・e2e を使用。API 行は92.99%から94.63%（1,023/1,081）。[基準 main の成果物](https://github.com/krmykd/asset-registry/actions/runs/52183469062)と比べ、dashboard.py が23/23行増え、契約試験で OpenAPI を生成する main.py は44/61から63/64になった。
 - `npm --prefix apps/web run test:coverage` の Web 行は92.46%から92.67%（481/519）。概況表示と遷移の追加で対象・通過とも15行増。API 80%、Web 70%の下限を維持した。
 - 固定ランタイム確認、Ruff 整形・Lint、mypy、Web の整形・Lint・型検査・ビルド、契約再生成照合に成功。OpenAPI は追加パスと DashboardResponse・StatusCounts を除くと基準と一致し、生成型も追加のみ。依存監査で既知の脆弱性検出は npm・Python とも0件。CI の確定結果と公開成果物の照合は PR #24 に記録した。
 - [1万資産の SQL 予備測定](m2-04-performance.md)は試験件数に含めない。集計の p95 は0.703 ms。HTTP 性能の合否判定は M5 に残す。
@@ -47,7 +47,7 @@ D-M2-12 の工程別に、[M2-01 設計](reviews/m2-01-summary.md)、[M2-02 API]
 
 ## 人間による最終承認
 
-2026-12-28、プロジェクト管理者は [PR #24](https://github.com/AkiraMiyakoda/asset-registry/pull/24) の `be375f4b464746e72c95527af525ea766d4d091d` に対する[第1回独立レビューと M2 総合判定](reviews/m2-04-summary.md)を確認し、M2-04 と M2 全体の完了を承認した。必須修正0件。M204-01 は Low の文書改善として採用し、製品修正と第2回独立レビューは不要と判断した。担当者が[統計情報の記述](m2-04-performance.md#測定後のデータと統計情報)を訂正・確認した。修正後の独立判定はない。
+2026-12-28、プロジェクト管理者は [PR #24](https://github.com/krmykd/asset-registry/pull/24) の `be375f4b464746e72c95527af525ea766d4d091d` に対する[第1回独立レビューと M2 総合判定](reviews/m2-04-summary.md)を確認し、M2-04 と M2 全体の完了を承認した。必須修正0件。M204-01 は Low の文書改善として採用し、製品修正と第2回独立レビューは不要と判断した。担当者が[統計情報の記述](m2-04-performance.md#測定後のデータと統計情報)を訂正・確認した。修正後の独立判定はない。
 
 | 工程 | 成果と承認記録 | 完了条件との対応 |
 | --- | --- | --- |

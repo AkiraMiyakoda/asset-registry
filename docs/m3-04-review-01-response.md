@@ -1,6 +1,6 @@
 # M3-04 第1回独立レビュー指摘対応
 
-2026-12-30 ｜ [Issue #33](https://github.com/AkiraMiyakoda/asset-registry/issues/33) ｜ [ドラフトPR #34](https://github.com/AkiraMiyakoda/asset-registry/pull/34) ｜ [総合検証](m3-04-verification.md)
+2026-12-30 ｜ [Issue #33](https://github.com/krmykd/asset-registry/issues/33) ｜ [ドラフトPR #34](https://github.com/krmykd/asset-registry/pull/34) ｜ [総合検証](m3-04-verification.md)
 
 第1回対象は `cdd135d8e17ba63385b8e80604fd3c871421beb5`。管理者はM304-01・02を必須修正、03を任意改善として採用した。いずれも試験判定または調査手段に関する指摘。製品・契約・採択済みADR・CI・品質基準は変更しない。第2回でM304-01・02・03はすべてResolved。
 

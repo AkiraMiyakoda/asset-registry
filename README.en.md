@@ -8,7 +8,7 @@ A human maintainer approves the requirements and design, decides which risks to 
 
 ## Progress and quality metrics
 
-**On December 30, 2026, the maintainer [approved M3-04 and M3-1](docs/m3-04-verification.md#人間による最終承認)** after [two independent reviews](docs/reviews/m3-04-summary.md). [PR #32](https://github.com/AkiraMiyakoda/asset-registry/pull/32) adds screens for checkout, return, starting and ending maintenance, retirement and role-based loan history.
+**On December 30, 2026, the maintainer [approved M3-04 and M3-1](docs/m3-04-verification.md#人間による最終承認)** after [two independent reviews](docs/reviews/m3-04-summary.md). [PR #32](https://github.com/krmykd/asset-registry/pull/32) adds screens for checkout, return, starting and ending maintenance, retirement and role-based loan history.
 
 Authentication, asset management, search and the dashboard are available through the Web UI and API as of [M2](docs/reviews/m2-04-summary.md). The results include the [M3-02 loan APIs](docs/reviews/m3-02-summary.md) and M3-03 screens.
 
@@ -20,7 +20,7 @@ Authentication, asset management, search and the dashboard are available through
 | **Distinct tests passed** | **543** |
 | API line coverage | 95.10% (1,224/1,287 lines) |
 | Web line coverage | 92.91% (603/649 lines) |
-| [Required CI checks on the approved commit](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52764950535) | 7/7 passed |
+| [Required CI checks on the approved commit](https://github.com/krmykd/asset-registry/actions/runs/52764950535) | 7/7 passed |
 | Failures / errors / skips | 0 / 0 / 0 |
 
 ## AI-driven development process
@@ -49,9 +49,9 @@ flowchart TD
 
 ### Asset editing and concurrency testing
 
-For FR-006, the [design](docs/m2-01-design.md) requires the API to reject edits based on a stale version. [Issue #17](https://github.com/AkiraMiyakoda/asset-registry/issues/17) records the acceptance criteria. [PR #18](https://github.com/AkiraMiyakoda/asset-registry/pull/18) documents implementation, testing, corrections and final approval.
+For FR-006, the [design](docs/m2-01-design.md) requires the API to reject edits based on a stale version. [Issue #17](https://github.com/krmykd/asset-registry/issues/17) records the acceptance criteria. [PR #18](https://github.com/krmykd/asset-registry/pull/18) documents implementation, testing, corrections and final approval.
 
-The [original test](docs/m2-02-verification.md#初回実装時の記録と再確認) passed [CI](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52169041974). An [independent review](docs/reviews/m2-02-summary.md) found that a wait on an unrelated PostgreSQL connection could satisfy the test. The revised test captures both backend process IDs for each operation and verifies that the first connection blocks the second before releasing the first.
+The [original test](docs/m2-02-verification.md#初回実装時の記録と再確認) passed [CI](https://github.com/krmykd/asset-registry/actions/runs/52169041974). An [independent review](docs/reviews/m2-02-summary.md) found that a wait on an unrelated PostgreSQL connection could satisfy the test. The revised test captures both backend process IDs for each operation and verifies that the first connection blocks the second before releasing the first.
 
 ### Design and review decisions
 
@@ -73,7 +73,7 @@ At the expected scale of 10,000 assets, we inspected query plans with `EXPLAIN A
 | Duplicate asset codes and lost edits | [Enforce uniqueness after normalization, lock rows and compare versions](docs/adr/0015-asset-model.md) | [Observed database waits](docs/reviews/m2-02-summary.md). Creates returned 201 and 409, edits 200 and 409. One asset remained at version 2 |
 | An asset change could survive a failed audit write | [Commit the change and audit entry together](docs/adr/0016-asset-api-audit.md) | [Tests that triggered a DB error during auditing](apps/api/tests/integration/test_assets.py) returned 503 for both create and edit. Assets and audit records stayed unchanged |
 | Test cleanup could delete some data before checking ownership | Lock [six tables](docs/m3-02-verification.md) in a dedicated test DB, verify ownership and clean up in one transaction | [M2 cleanup tests](docs/m2-02-review-01-response.md) observed zero deletes on ownership mismatch. All five tables matched their pre-cleanup contents after a late exception. In the [M3-02 independent review](docs/reviews/m3-02-summary.md), tests separated UUIDs by purpose and matched operations and audit entries in both directions. On PostgreSQL, normal and optimized Python runs each passed 68 checks. All 44 additional ownership failures issued no data-changing SQL statements and left all six tables intact |
-| API and web types can drift apart | [Use OpenAPI as the contract](docs/adr/0006-api-contract.md) and [compare](scripts/check-contract.sh) FastAPI output and regenerated TypeScript types with the checked-in files | The [API contract check after the M2-02 merge](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52173897691) found no differences in either file |
+| API and web types can drift apart | [Use OpenAPI as the contract](docs/adr/0006-api-contract.md) and [compare](scripts/check-contract.sh) FastAPI output and regenerated TypeScript types with the checked-in files | The [API contract check after the M2-02 merge](https://github.com/krmykd/asset-registry/actions/runs/52173897691) found no differences in either file |
 | The server commits but the browser misses the success response | [Distinguish an unknown outcome from a confirmed failure](docs/m3-03-verification.md#応答消失の保証範囲). Never retry automatically. Fetch fresh details and history for each verification generation. | [Independent tests](docs/reviews/m3-03-summary.md#第2回) blocked browser delivery after upstream HTTP 200 for checkout and return. Each had one POST and one success audit, with zero retries. History showed the return and no stale responses. This excludes upstream response loss, general network failures and persistent recovery. |
 | Checking six transitions across layers | [Independent checks](docs/reviews/m3-04-summary.md) targeted one of five assets in each scenario. The two scenarios covered six transition types, seven actions, nine checkpoints and 90 list comparisons across both roles. | State, version, history, audits and dashboard counts agreed. The other four assets and their related loans and audits stayed unchanged. All 17 waits matched physical connection PIDs to actual blockers. |
 | Tests assumed unique, increasing timestamps | Review after 525 passing tests led to matching ledger entries by request ID and version without changing product code or design | Five synthetic time patterns included ties and reversals. Four time and UUID orderings preserved privacy. Incorrect audits, history and timestamps remained detectable. Real clock rollback was untested. |

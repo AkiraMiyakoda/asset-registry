@@ -1,6 +1,6 @@
 # M3-05 独立設計レビュー公開概要
 
-[設計書・最終承認](../m3-05-design.md#人間による最終承認) ｜ [指摘対応と自己検査](../m3-05-review-01-response.md) ｜ [PR #36](https://github.com/AkiraMiyakoda/asset-registry/pull/36)
+[設計書・最終承認](../m3-05-design.md#人間による最終承認) ｜ [指摘対応と自己検査](../m3-05-review-01-response.md) ｜ [PR #36](https://github.com/krmykd/asset-registry/pull/36)
 
 両回とも前工程の会話を参照できる継続セッションで行った。新規セッションによる完全な盲検レビューではない。指定SHAに固定した隔離cloneで差分を確認し、レビュー側が独自に作成した抽象モデルとCI成果物の独立集計で設計と既存回帰を照合した。
 
@@ -23,6 +23,6 @@
 
 ## 既存機能の品質実績と限界
 
-[基準main](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52755283175)、[第1回](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52761222533)、[第2回](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52764950535)は各7/7成功。各4成果物の対象SHA・SHA-256・ZIP・JUnit明細・行カバレッジを独立照合した。API単体205件とPostgreSQL統合182件で合算387件、Web単体121件、Chromium E2E 35件で計543件。失敗・エラー・スキップ各0件。API行95.10%（1,224/1,287）、Web行92.91%（603/649）。
+[基準main](https://github.com/krmykd/asset-registry/actions/runs/52755283175)、[第1回](https://github.com/krmykd/asset-registry/actions/runs/52761222533)、[第2回](https://github.com/krmykd/asset-registry/actions/runs/52764950535)は各7/7成功。各4成果物の対象SHA・SHA-256・ZIP・JUnit明細・行カバレッジを独立照合した。API単体205件とPostgreSQL統合182件で合算387件、Web単体121件、Chromium E2E 35件で計543件。失敗・エラー・スキップ各0件。API行95.10%（1,224/1,287）、Web行92.91%（603/649）。
 
 抽象モデルは回帰件数に含めず、ローカル全面回帰は再実行していない。M3-06製品実装前にM302-03・04を正式再評価する。実PostgreSQLでの待機・最終SQL・全取消の実証はM3-06、実画面での確認・取消はM3-07に残る。

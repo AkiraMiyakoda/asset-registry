@@ -41,4 +41,4 @@
 
 製品基準は main `c9b0ec29a82c6e1becdfb1c72678838076d72007`。この追補より前の判断は各時点の記録として維持する。
 
-独立レビュー3回の終了後、[M3-07決裁](https://github.com/AkiraMiyakoda/asset-registry/pull/39#issuecomment-8250237949)（c9b0ec29a82c6e1becdfb1c72678838076d72007）により両段階を非運用限定で正式完了とした。M307-R01-01〜06・R02-01はResolved、R03-01はLow・Accepted・改善未実施。全Unicodeの正規化一致と管理画面の実API・実DB結合は未実証。[通常CIの結果](../development-log-2026-12-31.md)は独立レビューの実測に加算しない。
+独立レビュー3回の終了後、[M3-07決裁](https://github.com/krmykd/asset-registry/pull/39#issuecomment-8250237949)（c9b0ec29a82c6e1becdfb1c72678838076d72007）により両段階を非運用限定で正式完了とした。M307-R01-01〜06・R02-01はResolved、R03-01はLow・Accepted・改善未実施。全Unicodeの正規化一致と管理画面の実API・実DB結合は未実証。[通常CIの結果](../development-log-2026-12-31.md)は独立レビューの実測に加算しない。

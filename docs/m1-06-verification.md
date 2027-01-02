@@ -1,6 +1,6 @@
 # M1-06 認可基盤の実装・検証・最終承認
 
-2026-12-28、[Issue #8](https://github.com/AkiraMiyakoda/asset-registry/issues/8)。基準 main は `25209cadcc6f149448f317f201f03eb2d1e410fc`、実装は `b47addac18d570d835ff29d07463777c88933391`。仕様 v0.1.0 FR-002、NFR-002、AC-01・02・11の関連範囲。管理者が実装開始時に[ADR-0014](adr/0014-authorization.md)の方針を承認。Codexで調査、設計、変更、自己検証、GitHub起票を実施。以下の自己検証は初回提出時の記録。修正後の結果は末尾の最終承認記録を参照。
+2026-12-28、[Issue #8](https://github.com/krmykd/asset-registry/issues/8)。基準 main は `25209cadcc6f149448f317f201f03eb2d1e410fc`、実装は `b47addac18d570d835ff29d07463777c88933391`。仕様 v0.1.0 FR-002、NFR-002、AC-01・02・11の関連範囲。管理者が実装開始時に[ADR-0014](adr/0014-authorization.md)の方針を承認。Codexで調査、設計、変更、自己検証、GitHub起票を実施。以下の自己検証は初回提出時の記録。修正後の結果は末尾の最終承認記録を参照。
 
 ## 実装と境界
 
@@ -37,7 +37,7 @@ Linux、CPython 3.14.11（CI指定アーカイブをSHA-256照合）、uv 0.13.9
 
 ## 人間による最終承認
 
-2026-12-28、プロジェクト管理者は全4回の独立レビュー結果と[承認対象の必須 CI 7件の成功](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52148617511)を確認し、M1-06 の完了と [PR #9](https://github.com/AkiraMiyakoda/asset-registry/pull/9) のマージを承認した。承認対象は `eda9065fee5438700796f7b02694042390d196b6`。M106-01〜07 は全件 Resolved、第4回の新規指摘は0件。承認記録を追加した文書コミットにも同じ必須 CI を適用し、マージ前に PR の Checks で確認する。
+2026-12-28、プロジェクト管理者は全4回の独立レビュー結果と[承認対象の必須 CI 7件の成功](https://github.com/krmykd/asset-registry/actions/runs/52148617511)を確認し、M1-06 の完了と [PR #9](https://github.com/krmykd/asset-registry/pull/9) のマージを承認した。承認対象は `eda9065fee5438700796f7b02694042390d196b6`。M106-01〜07 は全件 Resolved、第4回の新規指摘は0件。承認記録を追加した文書コミットにも同じ必須 CI を適用し、マージ前に PR の Checks で確認する。
 
 [第3回指摘への対応](m1-06-review-03-response.md)後、第4回独立レビューで API 単体149件と実 PostgreSQL 統合61件の合計210件、Web 単体23件、Chromium E2E 8件が成功した。行カバレッジは API 91.38%、Web 95.09%。M106-07 の初期化に関する独立追加試験6件は合算件数とカバレッジに含めていない。
 

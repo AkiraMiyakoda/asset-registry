@@ -1,6 +1,6 @@
 # M3-05 第1回独立設計レビュー指摘対応
 
-2026-12-30 ｜ [Issue #35](https://github.com/AkiraMiyakoda/asset-registry/issues/35) ・ [PR #36](https://github.com/AkiraMiyakoda/asset-registry/pull/36)
+2026-12-30 ｜ [Issue #35](https://github.com/krmykd/asset-registry/issues/35) ・ [PR #36](https://github.com/krmykd/asset-registry/pull/36)
 
 第1回対象は `441e7ec6c22c9534f96318816142c02aeff5c831`。管理者が下記3件を採用した。[設計書](m3-05-design.md)と[試験戦略](test-strategy.md#m3-05-指摘対応の検証計画)を修正。提出時の判断と自己検査を以下に保持する。
 

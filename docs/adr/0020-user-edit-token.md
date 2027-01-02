@@ -2,7 +2,7 @@
 
 - 状態 採択済み
 - 仕様 v0.1.0 FR-003・015、NFR-004、ADR-0004・0012・0013・0015・0017
-- [Issue #35](https://github.com/AkiraMiyakoda/asset-registry/issues/35) ・ [M3-05設計書](../m3-05-design.md)
+- [Issue #35](https://github.com/krmykd/asset-registry/issues/35) ・ [M3-05設計書](../m3-05-design.md)
 
 ## 背景と選択肢
 

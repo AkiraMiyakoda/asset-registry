@@ -39,4 +39,4 @@
 
 製品基準は main `c9b0ec29a82c6e1becdfb1c72678838076d72007`。この追補より前の判断は各時点の記録として維持する。
 
-[M3-07決裁](https://github.com/AkiraMiyakoda/asset-registry/pull/39#issuecomment-8250237949)（c9b0ec29a82c6e1becdfb1c72678838076d72007）により、本人変更・管理画面の両段階が非運用限定で正式完了。[レビュー終了記録](reviews/m3-07-summary.md)と[マージ前後の実績](development-log-2026-12-31.md)を参照。通常起動の管理書込みは停止。管理GETを送り得ることと、書込みをモックで確認したことを区別する。
+[M3-07決裁](https://github.com/krmykd/asset-registry/pull/39#issuecomment-8250237949)（c9b0ec29a82c6e1becdfb1c72678838076d72007）により、本人変更・管理画面の両段階が非運用限定で正式完了。[レビュー終了記録](reviews/m3-07-summary.md)と[マージ前後の実績](development-log-2026-12-31.md)を参照。通常起動の管理書込みは停止。管理GETを送り得ることと、書込みをモックで確認したことを区別する。

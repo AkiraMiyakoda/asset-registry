@@ -2,7 +2,7 @@
 
 - 状態 採択
 - 根拠　[仕様 v0.1.0](../specification.md) 第3・5・8節、D-05、FR-004〜006、NFR-004、AC-03
-- 関連　[Issue #15](https://github.com/AkiraMiyakoda/asset-registry/issues/15)、[ADR-0004](0004-database-persistence.md)、[ADR-0012](0012-internal-uuid.md)、[ADR-0016](0016-asset-api-audit.md)
+- 関連　[Issue #15](https://github.com/krmykd/asset-registry/issues/15)、[ADR-0004](0004-database-persistence.md)、[ADR-0012](0012-internal-uuid.md)、[ADR-0016](0016-asset-api-audit.md)
 
 ## 背景と選択肢
 

@@ -1,6 +1,6 @@
 # M1-06 独立レビュー概要
 
-[Issue #8](https://github.com/AkiraMiyakoda/asset-registry/issues/8)・[PR #9](https://github.com/AkiraMiyakoda/asset-registry/pull/9)。仕様 v0.1.0 FR-002、NFR-002、AC-01・02・11 の関連範囲と [ADR-0014](../adr/0014-authorization.md) を対象にした。原文は管理者が非公開で保管する。
+[Issue #8](https://github.com/krmykd/asset-registry/issues/8)・[PR #9](https://github.com/krmykd/asset-registry/pull/9)。仕様 v0.1.0 FR-002、NFR-002、AC-01・02・11 の関連範囲と [ADR-0014](../adr/0014-authorization.md) を対象にした。原文は管理者が非公開で保管する。
 
 | 回 | 対象 | 判定と対応 |
 | --- | --- | --- |

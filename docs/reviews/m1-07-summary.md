@@ -1,10 +1,10 @@
 # M1-07 第1回独立レビュー概要
 
-[Issue #11](https://github.com/AkiraMiyakoda/asset-registry/issues/11)・[PR #12](https://github.com/AkiraMiyakoda/asset-registry/pull/12) の対象は `77527b1f9efafc9c3f997c78bce3b4a3b166ad31`。レビュー原文は管理者が非公開で保管する。
+[Issue #11](https://github.com/krmykd/asset-registry/issues/11)・[PR #12](https://github.com/krmykd/asset-registry/pull/12) の対象は `77527b1f9efafc9c3f997c78bce3b4a3b166ad31`。レビュー原文は管理者が非公開で保管する。
 
 ## 検証結果
 
-独立検証では API 単体153件と実 PostgreSQL 統合66件の合算219件、Web 単体27件、Chromium E2E 9件が成功した。行カバレッジは API 91.96%、Web 96.31%。静的検査、ビルド、契約照合、依存・秘密情報検査、文書リンクを確認し、[必須 CI 7件](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52153198510)と公開成果物4件の集計を独立実行の結果と照合した。
+独立検証では API 単体153件と実 PostgreSQL 統合66件の合算219件、Web 単体27件、Chromium E2E 9件が成功した。行カバレッジは API 91.96%、Web 96.31%。静的検査、ビルド、契約照合、依存・秘密情報検査、文書リンクを確認し、[必須 CI 7件](https://github.com/krmykd/asset-registry/actions/runs/52153198510)と公開成果物4件の集計を独立実行の結果と照合した。
 
 ## 指摘と判断
 

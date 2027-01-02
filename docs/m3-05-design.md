@@ -1,10 +1,10 @@
 # M3-05 管理者によるユーザー管理の設計
 
-2026-12-30 ｜ [Issue #35](https://github.com/AkiraMiyakoda/asset-registry/issues/35) ｜ 管理者がD-M305-01〜10と補足A〜Cの方針を承認。[設計完了承認・ADR-0020〜0023正式採択](#人間による最終承認)。製品実装・実証は後続工程。
+2026-12-30 ｜ [Issue #35](https://github.com/krmykd/asset-registry/issues/35) ｜ 管理者がD-M305-01〜10と補足A〜Cの方針を承認。[設計完了承認・ADR-0020〜0023正式採択](#人間による最終承認)。製品実装・実証は後続工程。
 
 ## 1. 調査基準と工程
 
-HEAD・main・origin/main・GitHub main は `83635e8f3ffdd8887b18325eaad84aa42b03e59d`。開始時の変更なし。[PR #34](https://github.com/AkiraMiyakoda/asset-registry/pull/34) MERGED、関連 #33 CLOSED/COMPLETED。[main CI](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52755283175) は成功。以下のリポジトリ内パスはすべて[この版](https://github.com/AkiraMiyakoda/asset-registry/tree/83635e8f3ffdd8887b18325eaad84aa42b03e59d)を指す。
+HEAD・main・origin/main・GitHub main は `83635e8f3ffdd8887b18325eaad84aa42b03e59d`。開始時の変更なし。[PR #34](https://github.com/krmykd/asset-registry/pull/34) MERGED、関連 #33 CLOSED/COMPLETED。[main CI](https://github.com/krmykd/asset-registry/actions/runs/52755283175) は成功。以下のリポジトリ内パスはすべて[この版](https://github.com/krmykd/asset-registry/tree/83635e8f3ffdd8887b18325eaad84aa42b03e59d)を指す。
 
 - 正本は docs/specification.md v0.1.0。§3は貸出中の無効化と物理削除を禁止、§4は権限・最後の有効ADMIN、§5はデータと監査、§7はAPI案、§9はセキュリティ条件。設計着手時の採択済みADRは19件。 API・DDLは06で反映予定の契約案。判断の経緯は[開発記録](development-log-2026-12-30.md)を参照。
 - docs/m1-08-verification.md、m2-04-verification.md、m3-04-verification.md の最終承認、開発計画とマージ記録からM1・M2・M3-1完了を確認。M3全体は未完了。M3-1の設計は docs/m3-01-design.md、実装・指摘対応は docs/m3-0{2,3,4}-verification.md、各 review-01-response と docs/reviews/ の各概要に対応。

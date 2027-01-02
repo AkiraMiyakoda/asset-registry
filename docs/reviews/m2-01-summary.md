@@ -1,11 +1,11 @@
 # M2-01 独立設計レビュー概要
 
-[Issue #15](https://github.com/AkiraMiyakoda/asset-registry/issues/15)・[PR #16](https://github.com/AkiraMiyakoda/asset-registry/pull/16)。仕様 v0.1.0、D-05 の資産部分と D-M2-01〜12 が対象。以下は公開可能な判定概要で、非公開原文は管理者が別途保管する。
+[Issue #15](https://github.com/krmykd/asset-registry/issues/15)・[PR #16](https://github.com/krmykd/asset-registry/pull/16)。仕様 v0.1.0、D-05 の資産部分と D-M2-01〜12 が対象。以下は公開可能な判定概要で、非公開原文は管理者が別途保管する。
 
 | 回 | 対象・必須 CI | 結果 |
 | --- | --- | --- |
-| 第1回 | [2d857df55154a76cc63402acff049519461b34a7](https://github.com/AkiraMiyakoda/asset-registry/commit/2d857df55154a76cc63402acff049519461b34a7)・[7件成功](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52162915969) | Critical 0、High 0、Medium 2、Low 2。管理者が必須2件と任意2件の全件対応を承認 |
-| 第2回 | [efe08ff5f2c9afbcb708bd715edac79989d00f29](https://github.com/AkiraMiyakoda/asset-registry/commit/efe08ff5f2c9afbcb708bd715edac79989d00f29)・[7件成功](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52165162778) | [4件と関連差分](../m2-01-review-01-response.md)を限定再審査。新規 Critical・High・Medium・Low 各0件、必須修正0件 |
+| 第1回 | [2d857df55154a76cc63402acff049519461b34a7](https://github.com/krmykd/asset-registry/commit/2d857df55154a76cc63402acff049519461b34a7)・[7件成功](https://github.com/krmykd/asset-registry/actions/runs/52162915969) | Critical 0、High 0、Medium 2、Low 2。管理者が必須2件と任意2件の全件対応を承認 |
+| 第2回 | [efe08ff5f2c9afbcb708bd715edac79989d00f29](https://github.com/krmykd/asset-registry/commit/efe08ff5f2c9afbcb708bd715edac79989d00f29)・[7件成功](https://github.com/krmykd/asset-registry/actions/runs/52165162778) | [4件と関連差分](../m2-01-review-01-response.md)を限定再審査。新規 Critical・High・Medium・Low 各0件、必須修正0件 |
 
 | 指摘 | 第1回 | 第2回 | 設計で明確にした点 |
 | --- | --- | --- | --- |

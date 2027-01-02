@@ -1,6 +1,6 @@
 # M2-04 第1回独立レビューと M2 総合判定
 
-2026-12-28。[Issue #23](https://github.com/AkiraMiyakoda/asset-registry/issues/23)・[PR #24](https://github.com/AkiraMiyakoda/asset-registry/pull/24)。対象は [be375f4b464746e72c95527af525ea766d4d091d](https://github.com/AkiraMiyakoda/asset-registry/commit/be375f4b464746e72c95527af525ea766d4d091d)。管理者専用保管先の原文と区別した公開概要。
+2026-12-28。[Issue #23](https://github.com/krmykd/asset-registry/issues/23)・[PR #24](https://github.com/krmykd/asset-registry/pull/24)。対象は [be375f4b464746e72c95527af525ea766d4d091d](https://github.com/krmykd/asset-registry/commit/be375f4b464746e72c95527af525ea766d4d091d)。管理者専用保管先の原文と区別した公開概要。
 
 ## 独立検証
 
@@ -14,7 +14,7 @@ Critical・High・Medium は各0件、Low は1件、必須修正は0件。採択
 | API 行カバレッジ | 94.63%（1,023/1,081行） |
 | Web 行カバレッジ | 92.67%（481/519行） |
 
-- [対象 SHA の必須 CI](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52185630476) は7/7成功。公開4成果物のハッシュを照合し、試験明細・集計とカバレッジの一致を確認した。
+- [対象 SHA の必須 CI](https://github.com/krmykd/asset-registry/actions/runs/52185630476) は7/7成功。公開4成果物のハッシュを照合し、試験明細・集計とカバレッジの一致を確認した。
 - 除籍を含む単一 SQL の集計を確認した。追加の実ブラウザー検証では ADMIN・MEMBER それぞれで総数と4状態から一覧に移動し、全10通りの遷移を確認した。
 - [1万資産の SQL 予備測定](../m2-04-performance.md)について、7条件各20回の明細140件から中央値・p95・最大値の計21値を独立に再計算し、別セッションの新規隔離環境でも再測定した。追加検証、性能測定、通常回帰の再実行は377件に加算していない。
 

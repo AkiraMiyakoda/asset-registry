@@ -20,15 +20,15 @@ Pythonで変更文書の相対参照181件（見出し45件を含む）、要求
 
 ### 独立設計レビューと完了承認
 
-[初回提出CI](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52679498231)の依存監査失敗は[別の保守PR #28](https://github.com/AkiraMiyakoda/asset-registry/pull/28)で解消した。mainの72a7eedを取り込んだb4c218cで第1回を実施し、[M301-01・02の指摘対応](m3-01-review-01-response.md)を27a1beaで提出した。[第2回の限定再レビュー](reviews/m3-01-summary.md#第2回)で両件とも設計上Resolvedとなった。
+[初回提出CI](https://github.com/krmykd/asset-registry/actions/runs/52679498231)の依存監査失敗は[別の保守PR #28](https://github.com/krmykd/asset-registry/pull/28)で解消した。mainの72a7eedを取り込んだb4c218cで第1回を実施し、[M301-01・02の指摘対応](m3-01-review-01-response.md)を27a1beaで提出した。[第2回の限定再レビュー](reviews/m3-01-summary.md#第2回)で両件とも設計上Resolvedとなった。
 
 管理者はD-M3-01〜10、ADR-0015補足とM3-01の完了を[最終承認](m3-01-design.md#人間による最終承認)し、ADR-0017〜0019を採択した（計19件）。第3回は不要。Codexで両回の公開用概要案をもとに公開概要を整備し、非公開原文と公開用概要案のチェックサムを照合した。第2回対象CIの必須7件成功、4成果物の既存回帰377件成功、API行94.63%、Web行92.67%を再確認した。
 
-[PR #26](https://github.com/AkiraMiyakoda/asset-registry/pull/26)は最終差分確認・マージ待ち。新機能は未実装。実DB検証と6表保護はM3-02、本人照合画面の検証はM3-03に引き継ぐ。[受容済みの残存リスク](m3-01-design.md#承認済みの引継ぎ事項)を維持し、M3-02は別途着手指示を待つ。
+[PR #26](https://github.com/krmykd/asset-registry/pull/26)は最終差分確認・マージ待ち。新機能は未実装。実DB検証と6表保護はM3-02、本人照合画面の検証はM3-03に引き継ぐ。[受容済みの残存リスク](m3-01-design.md#承認済みの引継ぎ事項)を維持し、M3-02は別途着手指示を待つ。
 
 ## M3-02 貸出DB・業務API・監査
 
-管理者が M3-01 の正式完了を確認し、[Issue #29](https://github.com/AkiraMiyakoda/asset-registry/issues/29) の実装を承認。Codex が6表保護を先行確認し、0004_loans、5操作と履歴・候補、詳細、認可、監査、版予約、OpenAPI と生成型を実装した。[自己検証記録](m3-02-verification.md)に旧headとの差、試験中の失敗、実DB競合、回帰結果と保証外を記載。独立レビューと正式完了は保留し、画面・ユーザー管理に着手していない。
+管理者が M3-01 の正式完了を確認し、[Issue #29](https://github.com/krmykd/asset-registry/issues/29) の実装を承認。Codex が6表保護を先行確認し、0004_loans、5操作と履歴・候補、詳細、認可、監査、版予約、OpenAPI と生成型を実装した。[自己検証記録](m3-02-verification.md)に旧headとの差、試験中の失敗、実DB競合、回帰結果と保証外を記載。独立レビューと正式完了は保留し、画面・ユーザー管理に着手していない。
 
 ## M3-02 第1回独立レビュー指摘対応
 
@@ -42,7 +42,7 @@ Pythonで変更文書の相対参照181件（見出し45件を含む）、要求
 
 ## M3-03 貸出返却画面・状態管理・貸出履歴
 
-[Issue #31](https://github.com/AkiraMiyakoda/asset-registry/issues/31)で管理者承認の範囲に沿い、既存APIで権限別操作、本人UUID照合、履歴、結果不明時の再確認を実装した。画面の状態POSTも試験台帳に転送前登録する。[自己検証](m3-03-verification.md)は重複除外500件、API行95.10%、Web行92.81%。初回の確認状態残存と試験モックの問題を修正し、JUnit明細を再確認した。独立レビューと人間による承認は別工程。M3-04には未着手。
+[Issue #31](https://github.com/krmykd/asset-registry/issues/31)で管理者承認の範囲に沿い、既存APIで権限別操作、本人UUID照合、履歴、結果不明時の再確認を実装した。画面の状態POSTも試験台帳に転送前登録する。[自己検証](m3-03-verification.md)は重複除外500件、API行95.10%、Web行92.81%。初回の確認状態残存と試験モックの問題を修正し、JUnit明細を再確認した。独立レビューと人間による承認は別工程。M3-04には未着手。
 
 ## M3-03 第1回独立レビュー指摘対応
 
@@ -54,7 +54,7 @@ Pythonで変更文書の相対参照181件（見出し45件を含む）、要求
 
 ## M3-04 総合検証の自己検証
 
-管理者の着手指示を受け、[Issue #33](https://github.com/AkiraMiyakoda/asset-registry/issues/33)でCodexが[総合検証](m3-04-verification.md)を実施。試験・観測と文書のみを変更。6遷移の両ロール照合、履歴分離、実遷移後の編集、連続応答遮断後の集計を検査した。先行E2Eの初回エラーと全件初回case-14の失敗を記録し、再実行後の通常回帰は525件成功。初回原因は未確定。独立レビューと管理者の完了判定は未実施。
+管理者の着手指示を受け、[Issue #33](https://github.com/krmykd/asset-registry/issues/33)でCodexが[総合検証](m3-04-verification.md)を実施。試験・観測と文書のみを変更。6遷移の両ロール照合、履歴分離、実遷移後の編集、連続応答遮断後の集計を検査した。先行E2Eの初回エラーと全件初回case-14の失敗を記録し、再実行後の通常回帰は525件成功。初回原因は未確定。独立レビューと管理者の完了判定は未実施。
 
 ## M3-04 第1回独立レビュー指摘対応
 
@@ -66,7 +66,7 @@ Pythonで変更文書の相対参照181件（見出し45件を含む）、要求
 
 ## M3-05 ユーザー管理の設計
 
-[Issue #35](https://github.com/AkiraMiyakoda/asset-registry/issues/35) の基準mainは 83635e8f3ffdd8887b18325eaad84aa42b03e59d。管理者は[設計書](m3-05-design.md)のD-M305-01〜10の方針を承認。初案の数値編集版をAでUUIDv4に変更し過去値との偶発衝突を受容。Bでbigintの終端を緊急失効用に予約、Cで認証制限と代理貸出・返却の条件を分離した。強制変更中を除く通常ADMINの維持、仮資格24時間、MEMBER復帰を反映した。
+[Issue #35](https://github.com/krmykd/asset-registry/issues/35) の基準mainは 83635e8f3ffdd8887b18325eaad84aa42b03e59d。管理者は[設計書](m3-05-design.md)のD-M305-01〜10の方針を承認。初案の数値編集版をAでUUIDv4に変更し過去値との偶発衝突を受容。Bでbigintの終端を緊急失効用に予約、Cで認証制限と代理貸出・返却の条件を分離した。強制変更中を除く通常ADMINの維持、仮資格24時間、MEMBER復帰を反映した。
 
 [ADR一覧](adr/README.md)に4提案を追加。既存19件を維持。独立設計レビューと正式採択は別途。M302-03・04はAccepted・改善未実施で、06製品実装前に正式再評価する。今回の回帰は既存機能に限る。
 

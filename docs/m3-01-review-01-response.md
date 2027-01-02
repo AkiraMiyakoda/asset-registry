@@ -1,6 +1,6 @@
 # M3-01 第1回独立設計レビューへの対応
 
-[Issue #25](https://github.com/AkiraMiyakoda/asset-registry/issues/25)・[ドラフトPR #26](https://github.com/AkiraMiyakoda/asset-registry/pull/26) ｜ [第1回対象 b4c218c161e4a89b51fcb438f0598a85d9136ede](https://github.com/AkiraMiyakoda/asset-registry/commit/b4c218c161e4a89b51fcb438f0598a85d9136ede)
+[Issue #25](https://github.com/krmykd/asset-registry/issues/25)・[ドラフトPR #26](https://github.com/krmykd/asset-registry/pull/26) ｜ [第1回対象 b4c218c161e4a89b51fcb438f0598a85d9136ede](https://github.com/krmykd/asset-registry/commit/b4c218c161e4a89b51fcb438f0598a85d9136ede)
 
 管理者は次の2件を採用した。[第2回独立設計レビュー](reviews/m3-01-summary.md#第2回)はこの2件の修正差分、関連設計と試験計画に限定した。両件のResolvedは設計上の判定。管理者は[最終承認](m3-01-design.md#人間による最終承認)で判定を承認した。
 

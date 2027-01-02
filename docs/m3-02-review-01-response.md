@@ -1,6 +1,6 @@
 # M3-02 第1回独立レビュー指摘対応
 
-[Issue #29](https://github.com/AkiraMiyakoda/asset-registry/issues/29)・[ドラフトPR #30](https://github.com/AkiraMiyakoda/asset-registry/pull/30) ｜ [第1回対象 80bc4546d598ac5861e4f4858c7f961022589ea4](https://github.com/AkiraMiyakoda/asset-registry/commit/80bc4546d598ac5861e4f4858c7f961022589ea4)
+[Issue #29](https://github.com/krmykd/asset-registry/issues/29)・[ドラフトPR #30](https://github.com/krmykd/asset-registry/pull/30) ｜ [第1回対象 80bc4546d598ac5861e4f4858c7f961022589ea4](https://github.com/krmykd/asset-registry/commit/80bc4546d598ac5861e4f4858c7f961022589ea4)
 
 管理者は両件を必須修正に採用した。以下は実装担当の自己検証。2026-12-30、管理者は[第2回独立レビュー](reviews/m3-02-summary.md#第2回)に基づき、M302-01・02をともにResolvedとし、[M3-02の完了を承認](m3-02-verification.md#人間による最終承認)した。新規LowのM302-03・04はAccepted・改善未実施。
 

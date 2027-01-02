@@ -2,7 +2,7 @@
 
 - 状態 採択
 - 根拠　[仕様 v0.1.0](../specification.md) 第4.1・5〜7節、FR-004〜006・011・014、NFR-002〜004・007・011、AC-02〜04・08・11
-- 関連　[Issue #15](https://github.com/AkiraMiyakoda/asset-registry/issues/15)、[ADR-0006](0006-api-contract.md)、[ADR-0013](0013-auth-operation.md)、[ADR-0014](0014-authorization.md)、[ADR-0015](0015-asset-model.md)
+- 関連　[Issue #15](https://github.com/krmykd/asset-registry/issues/15)、[ADR-0006](0006-api-contract.md)、[ADR-0013](0013-auth-operation.md)、[ADR-0014](0014-authorization.md)、[ADR-0015](0015-asset-model.md)
 
 ## 背景と選択肢
 

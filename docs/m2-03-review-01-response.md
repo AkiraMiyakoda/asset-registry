@@ -1,6 +1,6 @@
 # M2-03 第1回独立レビューへの対応
 
-2026-12-28 • [Issue #21](https://github.com/AkiraMiyakoda/asset-registry/issues/21)・[PR #22](https://github.com/AkiraMiyakoda/asset-registry/pull/22) • 修正前 `8bcaaccb65245b19f55f5a4a7cbe44688130791c`
+2026-12-28 • [Issue #21](https://github.com/krmykd/asset-registry/issues/21)・[PR #22](https://github.com/krmykd/asset-registry/pull/22) • 修正前 `8bcaaccb65245b19f55f5a4a7cbe44688130791c`
 
 管理者は必須2件と任意改善2件の対応を承認した。以下は実装担当の自己検証であり、[第2回独立レビュー](reviews/m2-03-summary.md)で全4件が Resolved となり、管理者が[最終承認](m2-03-verification.md#人間による最終承認)した。最適化 Python と実 PostgreSQL を組み合わせた追加検証は同レビューで実施した。製品 API、DB スキーマ、契約、ADR、依存、ランタイム、CI と品質基準に変更はない。
 
@@ -49,6 +49,6 @@
 
 全件成功。ローカルで API 単体10.85秒、`./scripts/test-db.sh coverage` 87.33秒、Web 単体1.03秒、`./scripts/test-db.sh e2e` 57.26秒。既存の2タブ競合試験を拡張し、メーカー欄の全角空白と最新値 `—` の比較、再編集後の入力保持、明示保存時の PATCH と応答の NULL を実 API で確認した。追加 E2E は本人確認2件と入力境界の表示1件。
 
-固定ランタイム、Ruff、mypy、Web の整形・Lint・型・ビルド、OpenAPI・生成型の照合に成功。依存監査は npm と Python 68依存（除外0）で既知の脆弱性検出なし。Starlette TestClient の既存の非推奨警告1件。秘密情報検査と必須7チェックは [PR #22](https://github.com/AkiraMiyakoda/asset-registry/pull/22) の修正コミットに紐づける。
+固定ランタイム、Ruff、mypy、Web の整形・Lint・型・ビルド、OpenAPI・生成型の照合に成功。依存監査は npm と Python 68依存（除外0）で既知の脆弱性検出なし。Starlette TestClient の既存の非推奨警告1件。秘密情報検査と必須7チェックは [PR #22](https://github.com/krmykd/asset-registry/pull/22) の修正コミットに紐づける。
 
 [初回の制約](m2-03-verification.md#試験の境界)を引き継ぐ。M106-05 の5試験は未実施、M107-01 は Accepted・未改善、実ブラウザーでの BFCache 採用は未確認。第2回の重点は変更前停止とロールバックの区別、401後の旧状態と要求、比較と保存値の一致、入力枠の3状態とした。

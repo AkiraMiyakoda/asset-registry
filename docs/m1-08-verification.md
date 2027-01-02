@@ -1,6 +1,6 @@
 # M1-08 開発環境の再現性と M1 完了条件の確認
 
-2026-12-28、[Issue #13](https://github.com/AkiraMiyakoda/asset-registry/issues/13)。Codex による自己検証。対象は M1-07 マージ後の `5f0d5909daf38355c372d8e3c3eb61c4195c77f3`。文書更新後の CI は PR の対象 SHA ごとに確認する。[第1回独立レビュー](reviews/m1-08-summary.md)を経て、管理者が M1-08 および M1 全体の完了を承認した。
+2026-12-28、[Issue #13](https://github.com/krmykd/asset-registry/issues/13)。Codex による自己検証。対象は M1-07 マージ後の `5f0d5909daf38355c372d8e3c3eb61c4195c77f3`。文書更新後の CI は PR の対象 SHA ごとに確認する。[第1回独立レビュー](reviews/m1-08-summary.md)を経て、管理者が M1-08 および M1 全体の完了を承認した。
 
 ## 判定方法と環境
 
@@ -8,7 +8,7 @@
 
 - V08-01 — Ubuntu 26.04.1 x86_64、Docker Engine 29.10.2、Compose 5.8.1。GitHub から新規 clone、`git switch --detach` で上記 SHA に固定。開始時に未追跡を含む変更なし。既存の OS、共有ライブラリ、Docker デーモン、ベースレイヤーは共有し得る。
 - 専用の一時領域と空の HOME、環境変数を限定したシェルを使用。npm・uv・Chromium の保存先、仮想環境、Compose プロジェクト、DB ボリューム、設定・鍵・管理者を分離。同一検証内では取得済み資産を再利用した。
-- [基準 main の CI](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52155426737) は Ubuntu 24.04 で Web、API、契約、PostgreSQL、Chromium、依存、秘密情報の7件成功。CI にはセットアップ済みツールとキャッシュがあり、対話式の初回導入はローカルで別途確認した。
+- [基準 main の CI](https://github.com/krmykd/asset-registry/actions/runs/52155426737) は Ubuntu 24.04 で Web、API、契約、PostgreSQL、Chromium、依存、秘密情報の7件成功。CI にはセットアップ済みツールとキャッシュがあり、対話式の初回導入はローカルで別途確認した。
 
 ## 公開手順を使った実測
 
@@ -70,7 +70,7 @@ M1-1 は NFR-007（V08-03）、008（V08-01〜07・09）、009（V08-08〜11）�
 
 ## 人間による最終承認
 
-2026-12-28、プロジェクト管理者は [PR #14](https://github.com/AkiraMiyakoda/asset-registry/pull/14) のレビュー対象 `1022f950acdd994a198c5609a810785a3851163c`、[必須 CI 7件の成功](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52157971511)、独立レビュー結果（Critical・High・Medium 各0件、Low 1件、必須修正0件）を確認し、仕様第15節に基づき M1-08 と M1 全体の完了を承認した。第2回独立レビューは不要と判断した。マージは文書更新後の必須 CI 成功と管理者の差分確認を条件とする。
+2026-12-28、プロジェクト管理者は [PR #14](https://github.com/krmykd/asset-registry/pull/14) のレビュー対象 `1022f950acdd994a198c5609a810785a3851163c`、[必須 CI 7件の成功](https://github.com/krmykd/asset-registry/actions/runs/52157971511)、独立レビュー結果（Critical・High・Medium 各0件、Low 1件、必須修正0件）を確認し、仕様第15節に基づき M1-08 と M1 全体の完了を承認した。第2回独立レビューは不要と判断した。マージは文書更新後の必須 CI 成功と管理者の差分確認を条件とする。
 
 M108-01 は任意の文書改善として反映した。Codex が対象 SHA の一時展開先で固定ランタイムを確認し、Uvicorn と Vite を起動。Chromium の接続成功後、修正した日英 README から各2本の curl を実行した。両言語とも /healthz と /openapi.json は HTTP 200 で、正常状態と OpenAPI 正本との JSON 一致を確認した。その後 API だけを停止し、同じ画面の再読み込みで通信失敗表示を確認した。これは限定的な自己確認であり、独立レビューによる修正後の解消確認は未実施。
 

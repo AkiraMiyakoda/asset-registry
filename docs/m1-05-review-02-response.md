@@ -1,6 +1,6 @@
 # M1-05 第2回独立レビューへの対応
 
-修正前は `1178781829237b3949c732359ce9aecf8d81c83f`。[Issue #5](https://github.com/AkiraMiyakoda/asset-registry/issues/5)・[PR #6](https://github.com/AkiraMiyakoda/asset-registry/pull/6)。
+修正前は `1178781829237b3949c732359ce9aecf8d81c83f`。[Issue #5](https://github.com/krmykd/asset-registry/issues/5)・[PR #6](https://github.com/krmykd/asset-registry/pull/6)。
 
 独立レビューの原文は [第1回](reviews/m1-05-review-01.md)・[第2回](reviews/m1-05-review-02.md) に保存した。第1回は独立レビューの会話記録にある報告、第2回は管理者が提供した報告を転記した。本書は実装担当の対応記録。
 

@@ -1,6 +1,6 @@
 # minimatch 依存保守 第1回独立レビュー公開概要
 
-2026-12-30 ｜ [Issue #27](https://github.com/AkiraMiyakoda/asset-registry/issues/27)・[PR #28](https://github.com/AkiraMiyakoda/asset-registry/pull/28) ｜ 対象 [eddc3e561e88911b1ea2f0527c411a01592f5237](https://github.com/AkiraMiyakoda/asset-registry/commit/eddc3e561e88911b1ea2f0527c411a01592f5237)
+2026-12-30 ｜ [Issue #27](https://github.com/krmykd/asset-registry/issues/27)・[PR #28](https://github.com/krmykd/asset-registry/pull/28) ｜ 対象 [eddc3e561e88911b1ea2f0527c411a01592f5237](https://github.com/krmykd/asset-registry/commit/eddc3e561e88911b1ea2f0527c411a01592f5237)
 
 第1回独立レビューの指摘は0件（必須修正・任意改善とも0件）。対象は[依存保守](../maintenance-minimatch.md)とその検証記録。M3-01の設計は対象外。
 
@@ -24,7 +24,7 @@
 |API行カバレッジ|94.63%（1,023/1,081行）|
 |Web行カバレッジ|92.67%（481/519行）|
 
-[承認対象SHAの必須CI](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52681070355)は7/7成功。独立レビューでは公開成果物4件のダイジェスト、ZIPの整合性、JUnitとカバレッジの明細を照合した。検査した代表的な機密情報パターンへの一致はなかった。
+[承認対象SHAの必須CI](https://github.com/krmykd/asset-registry/actions/runs/52681070355)は7/7成功。独立レビューでは公開成果物4件のダイジェスト、ZIPの整合性、JUnitとカバレッジの明細を照合した。検査した代表的な機密情報パターンへの一致はなかった。
 
 ## 判断と引継ぎ
 

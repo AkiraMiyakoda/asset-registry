@@ -1,8 +1,8 @@
 # M3-02 貸出DB・業務API・監査の自己検証
 
-[Issue #29](https://github.com/AkiraMiyakoda/asset-registry/issues/29) ｜ [仕様 v0.1.0](specification.md) ｜ [設計と引継ぎ](m3-01-design.md#承認済みの引継ぎ事項)
+[Issue #29](https://github.com/krmykd/asset-registry/issues/29) ｜ [仕様 v0.1.0](specification.md) ｜ [設計と引継ぎ](m3-01-design.md#承認済みの引継ぎ事項)
 
-設計承認と実装の承認を分ける。管理者が着手を承認した範囲で Codex が実装と試験を担当。初回提出後の判断は[最終承認](#人間による最終承認)に記録した。着手時に main、origin/main、GitHub main が `ec12c59d1ca759880342b209dd4ef644f8c1632a` で一致し、作業ツリーがクリーン、採択済みADR19件、[前工程のCI](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52696186373)が7件成功していることを確認した。
+設計承認と実装の承認を分ける。管理者が着手を承認した範囲で Codex が実装と試験を担当。初回提出後の判断は[最終承認](#人間による最終承認)に記録した。着手時に main、origin/main、GitHub main が `ec12c59d1ca759880342b209dd4ef644f8c1632a` で一致し、作業ツリーがクリーン、採択済みADR19件、[前工程のCI](https://github.com/krmykd/asset-registry/actions/runs/52696186373)が7件成功していることを確認した。
 
 ## 要求と実装
 
@@ -72,7 +72,7 @@ M106-05 の追加失敗注入5種類は未実施のまま再実行・代替な�
 
 ## 必須CIと公開成果物
 
-[ドラフトPR #30](https://github.com/AkiraMiyakoda/asset-registry/pull/30) の実装コミット `9d627e6866223cb53b4f4eff2cca46ff8a71bca8` に対する [CI 52701318903](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52701318903) は Web quality、API quality、API contract、PostgreSQL integration、Chromium E2E、Dependency audit、Secret scan の7件すべて成功した。
+[ドラフトPR #30](https://github.com/krmykd/asset-registry/pull/30) の実装コミット `9d627e6866223cb53b4f4eff2cca46ff8a71bca8` に対する [CI 52701318903](https://github.com/krmykd/asset-registry/actions/runs/52701318903) は Web quality、API quality、API contract、PostgreSQL integration、Chromium E2E、Dependency audit、Secret scan の7件すべて成功した。
 
 api-results、integration-results、web-results、e2e-results の4件で対象SHA、SHA-256、ZIP整合性とXMLを照合。API合算317件のうちPostgreSQL統合112件、差引205件が単体。Web単体79件、Chromium 21件を加え重複除外417件。失敗・エラー・スキップ0件。行の実行数と総数はAPI 1,224/1,287、Web 481/519でローカルと一致。git diff --check とローカルの秘密情報検査にも合格した。独立レビュー判定は含まない。
 
@@ -84,7 +84,7 @@ api-results、integration-results、web-results、e2e-results の4件で対象SH
 
 2026-12-30、管理者は[独立レビュー2回](reviews/m3-02-summary.md)を確認し、第2回対象 `3d5215ee0bfaff51039b034361d3084d25359fcc` でM3-02の完了を承認した。M302-01・02はResolved。M301-01の保護条件維持、現行試験経路でのT5の所有確認と原子的回収を承認した。M302-03・04はAccepted・改善未実施。必須修正は残っておらず第3回は不要とした。マージの判断は最終文書差分の確認と分ける。
 
-[承認対象CI](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52706058085)の必須7件が成功。公開成果物4件の対象SHA、SHA-256、ZIPとXMLを照合し、第2回の実績と一致した。採択済みADRは19件。
+[承認対象CI](https://github.com/krmykd/asset-registry/actions/runs/52706058085)の必須7件が成功。公開成果物4件の対象SHA、SHA-256、ZIPとXMLを照合し、第2回の実績と一致した。採択済みADRは19件。
 
 |通常回帰|成功件数|行カバレッジ|
 |---|---:|---:|

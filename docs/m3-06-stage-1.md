@@ -1,6 +1,6 @@
 # M3-06 第1段階　管理取引に備えた試験基盤
 
-[Issue #37](https://github.com/AkiraMiyakoda/asset-registry/issues/37) ｜ 基準main `4f35aa16141aea4f5edb146c2e776599a5914cae` ｜ [採択済み設計](m3-05-design.md#10-t5と管理試験の保護10)
+[Issue #37](https://github.com/krmykd/asset-registry/issues/37) ｜ 基準main `4f35aa16141aea4f5edb146c2e776599a5914cae` ｜ [採択済み設計](m3-05-design.md#10-t5と管理試験の保護10)
 
 ## 再評価と管理者判断
 
@@ -73,4 +73,4 @@
 
 2026-12-31、管理者は[3回の限定レビュー](reviews/m3-06-stage-1-summary.md)を確認し、`ebb03a6084a8d33e03f80c9641f65aa077df1465` の現行6表T5充足、第1段階完了と第2段階着手を承認。M302-03・04およびM306-01〜07をResolvedとし、新規・残存必須・残存任意各0件、第4回不要。M302-04は第1回から維持。Chromium case-26初回失敗は原因未確定のまま受容した。
 
-採択ADR23件。[必須CI 7/7](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52793601177)。API単体205＋統合293＝498、Web単体121、Chromium35、重複除外654件。API行95.10%、Web行92.91%。T5通常・最適化各186件は再掲。以上を次段階の比較基準とする。新スキーマの保護は別途実証する。
+採択ADR23件。[必須CI 7/7](https://github.com/krmykd/asset-registry/actions/runs/52793601177)。API単体205＋統合293＝498、Web単体121、Chromium35、重複除外654件。API行95.10%、Web行92.91%。T5通常・最適化各186件は再掲。以上を次段階の比較基準とする。新スキーマの保護は別途実証する。

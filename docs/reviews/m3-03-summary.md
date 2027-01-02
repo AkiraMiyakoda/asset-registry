@@ -1,10 +1,10 @@
 # M3-03 貸出返却画面・状態管理・貸出履歴の独立レビュー概要
 
-[Issue #31](https://github.com/AkiraMiyakoda/asset-registry/issues/31)・[PR #32](https://github.com/AkiraMiyakoda/asset-registry/pull/32) ｜ [指摘対応](../m3-03-review-01-response.md) ｜ [最終承認](../m3-03-verification.md#人間による最終承認)
+[Issue #31](https://github.com/krmykd/asset-registry/issues/31)・[PR #32](https://github.com/krmykd/asset-registry/pull/32) ｜ [指摘対応](../m3-03-review-01-response.md) ｜ [最終承認](../m3-03-verification.md#人間による最終承認)
 
 ## 第1回
 
-対象 `cd45f14bc50b02abd033ff14f458b6ee49979b4c`。通常回帰500件と[必須CI 7件](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52727426573)は成功した。独立レビューでは、上流での確定とブラウザへの配送を切り分け、成功応答の内容や試験用SQLの発行順も調べた。通常回帰で検出できなかった次の3件を管理者が全て必須修正とした。
+対象 `cd45f14bc50b02abd033ff14f458b6ee49979b4c`。通常回帰500件と[必須CI 7件](https://github.com/krmykd/asset-registry/actions/runs/52727426573)は成功した。独立レビューでは、上流での確定とブラウザへの配送を切り分け、成功応答の内容や試験用SQLの発行順も調べた。通常回帰で検出できなかった次の3件を管理者が全て必須修正とした。
 
 |指摘|再現条件|修正|
 |---|---|---|
@@ -32,6 +32,6 @@
 
 ## 回帰と最終判断
 
-認証世代と遅着制御、本人UUID照合、資産管理・状態操作・履歴も回帰確認した。通常回帰はAPI単体205件とPostgreSQL統合165件の合算370件、Web単体118件、Chromium 33件の計521件成功。失敗・エラー・スキップ各0件。API行95.10%（1,224/1,287）、Web行92.91%（603/649）。[必須CI](https://github.com/AkiraMiyakoda/asset-registry/actions/runs/52731839426)は7/7成功。日時境界の入力数、保護試験の再実行、追加独立検証は521件に加算しない。
+認証世代と遅着制御、本人UUID照合、資産管理・状態操作・履歴も回帰確認した。通常回帰はAPI単体205件とPostgreSQL統合165件の合算370件、Web単体118件、Chromium 33件の計521件成功。失敗・エラー・スキップ各0件。API行95.10%（1,224/1,287）、Web行92.91%（603/649）。[必須CI](https://github.com/krmykd/asset-registry/actions/runs/52731839426)は7/7成功。日時境界の入力数、保護試験の再実行、追加独立検証は521件に加算しない。
 
 2026-12-30、管理者は全3件のResolved判定とM3-03の完了を承認した。新規指摘0件、残存必須修正0件のため、第3回独立レビューは不要と判断した。

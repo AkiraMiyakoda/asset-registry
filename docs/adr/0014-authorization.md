@@ -2,7 +2,7 @@
 
 - 状態 採択
 - 仕様 v0.1.0 第4.1・7節、FR-002、NFR-002、AC-01・02・11の関連範囲
-- 関連 [Issue #8](https://github.com/AkiraMiyakoda/asset-registry/issues/8)、ADR-0001・0004・0006・0007・0013
+- 関連 [Issue #8](https://github.com/krmykd/asset-registry/issues/8)、ADR-0001・0004・0006・0007・0013
 
 ## 背景と選択肢
 
